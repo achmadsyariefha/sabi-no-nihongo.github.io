@@ -104,6 +104,70 @@ async fn accounts() {
 }
 
 #[tokio::test]
+async fn account_controls() {
+    let Some(app) = app().await else { return };
+    let email = unique_email();
+    let login = |password: &str| json!({ "email": email, "password": password });
+
+    // Two devices signed in to one account.
+    let (status, body) = call(&app, "POST", "/api/auth/register", None, Some(login("password123"))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let phone = body["token"].as_str().unwrap().to_owned();
+    let (_, body) = call(&app, "POST", "/api/auth/login", None, Some(login("password123"))).await;
+    let laptop = body["token"].as_str().unwrap().to_owned();
+    let entry = word("w1", "2026-01-01", "猫", 1000);
+    assert_eq!(call(&app, "POST", "/api/entries", Some(&phone), Some(entry)).await.0, StatusCode::CREATED);
+
+    // Changing the password needs the current one and a valid new one.
+    let change = |current: &str, new: &str| json!({ "currentPassword": current, "newPassword": new });
+    let (status, body) = call(&app, "POST", "/api/auth/password", Some(&phone), Some(change("wrong-one", "newpassword1"))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _) = call(&app, "POST", "/api/auth/password", Some(&phone), Some(change("password123", "short"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, "GET", "/api/auth/me", Some(&laptop), None).await.0, StatusCode::OK, "failed attempts change nothing");
+
+    // A real change keeps the asking device signed in and ends the others.
+    let (status, body) = call(&app, "POST", "/api/auth/password", Some(&phone), Some(change("password123", "newpassword1"))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["email"], email);
+    let phone = body["token"].as_str().unwrap().to_owned();
+    assert_eq!(call(&app, "GET", "/api/auth/me", Some(&phone), None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "GET", "/api/entries", Some(&laptop), None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&app, "POST", "/api/auth/login", None, Some(login("password123"))).await.0, StatusCode::UNAUTHORIZED);
+    let (status, body) = call(&app, "POST", "/api/auth/login", None, Some(login("newpassword1"))).await;
+    assert_eq!(status, StatusCode::OK);
+    let laptop = body["token"].as_str().unwrap().to_owned();
+
+    // Signing out everywhere ends every session, the asking one too.
+    let (status, body) = call(&app, "POST", "/api/auth/logout-all", Some(&laptop), None).await;
+    assert_eq!((status, body), (StatusCode::NO_CONTENT, Value::Null));
+    for token in [&phone, &laptop] {
+        assert_eq!(call(&app, "GET", "/api/auth/me", Some(token), None).await.0, StatusCode::UNAUTHORIZED);
+    }
+    let (_, body) = call(&app, "POST", "/api/auth/login", None, Some(login("newpassword1"))).await;
+    let token = body["token"].as_str().unwrap().to_owned();
+    let (status, list) = call(&app, "GET", "/api/entries", Some(&token), None).await;
+    assert_eq!((status, list["entries"].as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "words survive");
+
+    // Deleting needs the password, then removes the account and its words.
+    let other = new_user(&app).await;
+    let (status, _) = call(&app, "DELETE", "/api/auth/me", Some(&token), Some(json!({ "password": "password123" }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(call(&app, "DELETE", "/api/auth/me", None, Some(json!({ "password": "newpassword1" }))).await.0, StatusCode::UNAUTHORIZED);
+    let (status, _) = call(&app, "DELETE", "/api/auth/me", Some(&token), Some(json!({ "password": "newpassword1" }))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(call(&app, "GET", "/api/auth/me", Some(&token), None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&app, "POST", "/api/auth/login", None, Some(login("newpassword1"))).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&app, "GET", "/api/auth/me", Some(&other), None).await.0, StatusCode::OK, "other accounts untouched");
+
+    // The email is free again, and the new account starts empty.
+    let (status, body) = call(&app, "POST", "/api/auth/register", None, Some(login("password123"))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let fresh = body["token"].as_str().unwrap().to_owned();
+    assert_eq!(call(&app, "GET", "/api/entries", Some(&fresh), None).await.1["entries"], json!([]));
+}
+
+#[tokio::test]
 async fn entries_crud_and_isolation() {
     let Some(app) = app().await else { return };
     let token = new_user(&app).await;

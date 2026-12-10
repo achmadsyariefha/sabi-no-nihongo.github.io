@@ -1,3 +1,4 @@
+pub mod account_controls;
 pub mod backup_modal;
 pub mod calendar_grid;
 pub mod confetti;

@@ -4,13 +4,14 @@ use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::components::account_controls::AccountControls;
 use crate::components::icon::{Icon, IconName};
 use crate::state::use_app_state;
 use crate::sync::SyncStatus;
 
-const INPUT: &str = "w-full rounded-xl border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-950 px-3 py-2 text-sm text-zinc-900 dark:text-dim-100 placeholder:text-zinc-400 dark:placeholder:text-dim-600 focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800";
-const LABEL: &str = "block text-xs font-semibold text-zinc-600 dark:text-dim-300 mb-1";
-const BTN: &str = "px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50";
+pub(crate) const INPUT: &str = "w-full rounded-xl border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-950 px-3 py-2 text-sm text-zinc-900 dark:text-dim-100 placeholder:text-zinc-400 dark:placeholder:text-dim-600 focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800";
+pub(crate) const LABEL: &str = "block text-xs font-semibold text-zinc-600 dark:text-dim-300 mb-1";
+pub(crate) const BTN: &str = "px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50";
 
 fn clock_time(ms: i64) -> String {
     let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms as f64));
@@ -128,28 +129,35 @@ pub fn SyncPanel() -> impl IntoView {
         SyncStatus::Idle => "Not synced yet.".to_owned(),
         SyncStatus::Syncing => "Syncing… (up to a minute if the server was asleep)".to_owned(),
         SyncStatus::Synced(ms) => format!("Synced at {}.", clock_time(ms)),
-        SyncStatus::Failed(msg) => msg,
+        SyncStatus::Failed(msg) | SyncStatus::SignedOut(msg) => msg,
     };
     let failed = move || matches!(s.status.get(), SyncStatus::Failed(_));
+    // Who is signed in, without the token: a password change swaps the token,
+    // and redrawing the card then would reset the account controls.
+    let signed_in = Memo::new(move |_| s.account.with(|a| a.as_ref().map(|a| (a.email.clone(), a.server.clone()))));
 
     view! {
-        {move || match s.account.get() {
+        {move || match signed_in.get() {
             None => {
                 view! {
                     {move || {
                         failed()
-                            .then(|| view! { <p class="text-xs text-sakura-600 dark:text-sakura-400">{status_line}</p> })
+                            .then(|| view! { <p class="text-xs text-sakura-600 dark:text-sakura-400" role="alert">{status_line}</p> })
+                    }}
+                    {move || {
+                        matches!(s.status.get(), SyncStatus::SignedOut(_))
+                            .then(|| view! { <p class="text-xs text-zinc-600 dark:text-dim-300" role="status">{status_line}</p> })
                     }}
                     {signed_out}
                 }
                     .into_any()
             }
-            Some(account) => {
+            Some((email, server)) => {
                 view! {
                     <div class="rounded-xl border border-zinc-200 dark:border-dim-700 p-3 space-y-2">
                         <p class="text-sm text-zinc-700 dark:text-dim-200">
-                            "Signed in as " <b>{account.email.clone()}</b> " on "
-                            <span class="font-mono text-xs">{host(&account.server).to_owned()}</span>
+                            "Signed in as " <b>{email.clone()}</b> " on "
+                            <span class="font-mono text-xs">{host(&server).to_owned()}</span>
                         </p>
                         <p
                             class=move || {
@@ -181,6 +189,7 @@ pub fn SyncPanel() -> impl IntoView {
                                 "Sync now"
                             </button>
                         </div>
+                        <AccountControls email=email.clone() />
                     </div>
                 }
                     .into_any()
