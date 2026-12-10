@@ -44,6 +44,8 @@ The add/edit form has a **Look up a word** box. It searches an offline word list
 
 Each result also shows its kanji; tap one for its stroke count, school grade, readings and meanings (from [KANJIDIC](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project), about 3,300 kanji). Both lists (`public/dict/*.tsv`, about 0.8 MB compressed together) are downloaded the first time someone looks a word up, then kept for offline use.
 
+About 14,300 of the words have **example sentences** (up to three each, about 28,000 sentences from [Tatoeba](https://tatoeba.org)): open *Example sentences* under a result, then *Use with this sentence* to fill in the word and the form's example fields. That list (about 1.5 MB compressed) is downloaded the first time someone opens a word's examples.
+
 To update them, download `jmdict-eng-common-*.json.zip` and `kanjidic2-en-*.json.zip` from [jmdict-simplified releases](https://github.com/scriptin/jmdict-simplified/releases), unzip them, and run from the repo root:
 
 ```bash
@@ -52,7 +54,15 @@ cargo run --release -p sabi-dict-build -- path/to/jmdict-eng-common-<version>.js
 
 Either file can be given alone. It writes new `public/dict/jmdict-eng-common-<date>.tsv` and `public/dict/kanjidic2-en-<date>.tsv`, removes the old ones and updates the `sabi-dict` and `sabi-kanji` tags in `index.html`. Commit them all.
 
-JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance with the Group's [licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0). The lists in `public/dict` are under the same licence; the app credits them in the footer and under the lookup box.
+To update the example sentences (after the word list, since they're matched to it), download `jpn_indices.tar.bz2`, `per_language/jpn/jpn_sentences.tsv.bz2` and `per_language/eng/eng_sentences.tsv.bz2` from [Tatoeba's exports](https://downloads.tatoeba.org/exports/), unpack them, and run:
+
+```bash
+cargo run --release -p sabi-dict-build -- examples path/to/jpn_indices.csv path/to/jpn_sentences.tsv path/to/eng_sentences.tsv
+```
+
+It writes `public/dict/examples-tatoeba-<date>.tsv` (named after the export date) and updates the `sabi-examples` tag.
+
+JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance with the Group's [licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0). The word and kanji lists in `public/dict` are under the same licence. The example sentences are from the [Tatoeba](https://tatoeba.org) corpus, under [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/); each links to its page on Tatoeba. The app credits all three in the footer and under the lookup box.
 
 ## Review
 

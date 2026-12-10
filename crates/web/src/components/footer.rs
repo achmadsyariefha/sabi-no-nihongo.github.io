@@ -36,7 +36,16 @@ pub fn Footer() -> impl IntoView {
                 >
                     "Electronic Dictionary Research and Development Group"
                 </a>
-                ", used under its licence (CC BY-SA 4.0)."
+                ", used under its licence (CC BY-SA 4.0). Example sentences from "
+                <a
+                    href="https://tatoeba.org"
+                    target="_blank"
+                    rel="noopener"
+                    class="underline hover:text-zinc-700 dark:hover:text-dim-300"
+                >
+                    "Tatoeba"
+                </a>
+                " (CC BY 2.0 FR)."
             </p>
         </footer>
     }

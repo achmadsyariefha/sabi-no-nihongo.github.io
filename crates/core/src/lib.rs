@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod date;
 pub mod deinflect;
 pub mod dict;
+pub mod examples;
 pub mod export;
 pub mod history;
 pub mod import;

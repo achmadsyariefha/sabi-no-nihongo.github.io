@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app, and vice versa |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10.
 
 ### 1.1 Decisions
 
@@ -118,9 +118,10 @@ sabi-no-nihongo.github.io/
     │       ├── dict.rs        # offline word list: parse + search (Phase 6)
     │       ├── deinflect.rs   # 食べなかった → 食べる (Phase 8)
     │       ├── kanji.rs       # kanji list: strokes, grade, readings (Phase 8)
+    │       ├── examples.rs    # Tatoeba sentences per word + index-line parser (Phase 10)
     │       ├── romaji.rs      # kana ↔ Hepburn romaji (Phase 6, 8)
     │       └── proverbs.rs    # DAILY_PROVERBS (no sample entries)
-    ├── dict-build/            # builds public/dict from jmdict-simplified (Phase 6, 8)
+    ├── dict-build/            # builds public/dict from jmdict-simplified and Tatoeba (Phase 6, 8, 10)
     └── web/                   # sabi-web: Leptos app
         └── src/
             ├── main.rs        # mount_to_body(App)
@@ -348,6 +349,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **7 — Account controls** | Change password, sign out on every device, and delete the account with all its server data, from **Backup & sync → Account settings** (see §14) |
 | **8 — Smarter dictionary** | Lookup finds inflected forms (`core::deinflect`), reads romaji, and shows kanji details from KANJIDIC (`core::kanji`) (see §15) |
 | **9 — Learning extras** | Review can ask by typing the reading or picking the meaning (`core::quiz`); every answer is kept (`core::history`) for a "Your progress" panel: accuracy, review streak, two-week chart, schedule stages, words missed most (see §16) |
+| **10 — Example sentences** | Up to 3 Tatoeba sentences per dictionary word (`core::examples`, built by `dict-build examples`), shown under lookup results and usable as the entry's example (see §17) |
 
 ---
 
@@ -411,7 +413,7 @@ Lets you find a word and its meaning without leaving the app, and fills in the f
 | Loading | `web::services::dictionary` fetches the file named by the meta tag the first time the lookup box is focused, parses it once (`core::dict::Dictionary`) and keeps it for the session. The service worker caches it like other build files; the dated name means a new list is fetched after an update, and the old one is pruned |
 | Search | `core::dict`. Japanese: katakana and hiragana are treated alike; exact matches first (spelling as typed, then main forms), then words starting with the query, shortest first. Latin text searches English glosses (notes in parentheses ignored, leading "to" optional): whole-gloss matches, then gloss starts, then whole-word matches. JMdict has no frequency data, so ties go to earlier senses and glosses, native words over katakana loanwords, then words with more senses |
 | Filling the form | **Use** (or Enter for the top result) sets reading, romaji (`core::romaji`, Hepburn without macrons: `とうきょう` → `toukyou`, `n'` before vowels) and translation (the first sense). The Japanese field keeps what was typed if it is one of the word's spellings, otherwise becomes the headword. Notes, tags and examples are untouched |
-| Not covered | Example sentences. Inflected forms, romaji input and kanji details came in Phase 8 (§15) |
+| Not covered | Nothing left from this list: inflected forms, romaji input and kanji details came in Phase 8 (§15), example sentences in Phase 10 (§17) |
 
 ---
 
@@ -456,6 +458,18 @@ Flashcards rely on the learner being honest about "I remembered". Phase 9 adds t
 | History | Each answer is a `ReviewEvent { at, id, correct, mode }` in `sabi.reviewHistory.v1`, newest last, capped at 5,000. Kept on this device only: not synced and not in backups (the SM-2 schedule, which is synced, is what decides what's due). "Delete all data" clears it |
 | Stats | `history::ReviewStats::compute`: right answers over 7 and 30 days, answers in 30 days, review streak and best (from the review log, so days before Phase 9 count; a streak stays alive until the end of the day after the last review), answers per day for 14 days (right vs missed), words by schedule stage (not started, learning, learned = gap of 21+ days) and the 5 words missed most in 30 days. Shown under the card as **Your progress** |
 
-## 17. Open questions
+## 17. Example sentences (Phase 10)
+
+A word is easier to remember in a sentence. Phase 10 offers real sentences from Tatoeba next to each dictionary result. Offline, no server.
+
+| Concern | Choice |
+|---|---|
+| Data | Tatoeba's Japanese index (`jpn_indices`, the former Tanaka corpus "B lines"), which lists the dictionary words in each sentence as `head(reading)[sense]{form}~`, plus the Japanese and English sentence files. Licence CC BY 2.0 FR: credited in the footer, under the lookup box and in the list's header, and every sentence links to its Tatoeba page |
+| Matching | `dict-build examples` reads the current word list and matches each index word by spelling (or by reading for kana words), using the reading when the index gives one. Per word it keeps up to 3 sentences of 6–45 characters, preferring ones where the word is used in its first meaning, then ones Tatoeba marked as good examples (`~`), then lengths near 16 characters. About 14,300 of 22,700 words get sentences, ~28,000 sentences in all |
+| Format | `public/dict/examples-tatoeba-<date>.tsv` (`# sabi-examples 1`): `S` lines (Tatoeba id, Japanese, English) and `W` lines (word key `spelling\|reading` → sentence numbers). ~3.5 MB, ~1.5 MB gzipped; named by `<meta name="sabi-examples">` and dated by the export, so a new export is fetched and the old file pruned like the other lists |
+| Loading | Separate from the word list and only on demand: the first time *Example sentences* is opened under a result. Then kept for the session (and by the service worker for offline use). Once loaded, words without sentences show no button |
+| Using one | *Use with this sentence* fills the word (as **Use** does) plus the form's example sentence and its translation; the example reading is left empty because Tatoeba has none. The form's example section opens when something fills it |
+
+## 18. Open questions
 
 None blocking. Decisions are recorded in §1.1.
