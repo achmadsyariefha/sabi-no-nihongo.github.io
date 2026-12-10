@@ -27,6 +27,12 @@ impl AppError {
         Self::new(StatusCode::UNAUTHORIZED, message)
     }
 
+    /// Signed in, but the password given to confirm the action is wrong.
+    /// Not 401, so the app doesn't take it for an ended session.
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, message)
+    }
+
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, message)
     }

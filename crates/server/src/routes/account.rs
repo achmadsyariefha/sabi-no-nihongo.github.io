@@ -1,4 +1,5 @@
-//! Register, log in, and the signed-in user's profile.
+//! Register, log in, the signed-in user's profile, and account controls:
+//! change password, sign out everywhere, delete account.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -60,23 +61,24 @@ pub async fn register(State(state): State<AppState>, Body(input): Body<Credentia
         .fetch_optional(&state.pool)
         .await?
         .ok_or_else(|| AppError::conflict("Email already exists"))?;
-    let token = auth::sign_token(&state.keys, user.id)?;
+    let token = auth::sign_token(&state.keys, user.id, 0)?;
     Ok((StatusCode::CREATED, Json(json!({ "user": user, "token": token }))))
 }
 
 pub async fn login(State(state): State<AppState>, Body(input): Body<Credentials>) -> ApiResult<Json<Value>> {
     let email = input.email.trim().to_lowercase();
-    let found: Option<(Uuid, String)> = sqlx::query_as("SELECT id, password_hash FROM users WHERE email = $1")
-        .bind(&email)
-        .fetch_optional(&state.pool)
-        .await?;
-    let (id, hash) = found.map_or((None, None), |(id, hash)| (Some(id), Some(hash)));
+    let found: Option<(Uuid, String, i32)> =
+        sqlx::query_as("SELECT id, password_hash, token_version FROM users WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await?;
+    let (id, hash, version) = found.map_or((None, None, 0), |(id, hash, version)| (Some(id), Some(hash), version));
     if !auth::verify_password(input.password, hash).await {
         return Err(AppError::unauthorized("Invalid email or password"));
     }
     let id = id.ok_or_else(AppError::internal)?;
     let user = db::find_user(&mut *state.pool.acquire().await?, id).await?;
-    let token = auth::sign_token(&state.keys, user.id)?;
+    let token = auth::sign_token(&state.keys, user.id, version)?;
     Ok(Json(json!({ "user": user, "token": token })))
 }
 
@@ -117,6 +119,78 @@ pub async fn update_me(
         .await?
         .ok_or_else(|| AppError::not_found("User not found"))?;
     Ok(Json(user))
+}
+
+/// Checks the signed-in user's password before an account change.
+async fn confirm_password(state: &AppState, id: Uuid, password: String) -> ApiResult<()> {
+    let hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1").bind(id).fetch_optional(&state.pool).await?;
+    if hash.is_none() {
+        return Err(AppError::unauthorized("Invalid or expired token"));
+    }
+    if auth::verify_password(password, hash).await {
+        Ok(())
+    } else {
+        Err(AppError::forbidden("That password isn't right"))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordChange {
+    current_password: String,
+    new_password: String,
+}
+
+/// Sets a new password and ends every other session. Answers with a fresh
+/// token so the device that asked stays signed in.
+pub async fn change_password(
+    State(state): State<AppState>,
+    AuthUser(id): AuthUser,
+    Body(input): Body<PasswordChange>,
+) -> ApiResult<Json<Value>> {
+    check_password(&input.new_password)?;
+    confirm_password(&state, id, input.current_password).await?;
+    let hash = auth::hash_password(input.new_password).await?;
+    let version: i32 = sqlx::query_scalar(
+        "UPDATE users SET password_hash = $2, token_version = token_version + 1, updated_at = now()
+         WHERE id = $1 RETURNING token_version",
+    )
+    .bind(id)
+    .bind(hash)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::unauthorized("Invalid or expired token"))?;
+    let user = db::find_user(&mut *state.pool.acquire().await?, id).await?;
+    let token = auth::sign_token(&state.keys, id, version)?;
+    Ok(Json(json!({ "user": user, "token": token })))
+}
+
+/// Ends every session of this user, including the one that asked.
+pub async fn sign_out_everywhere(State(state): State<AppState>, AuthUser(id): AuthUser) -> ApiResult<StatusCode> {
+    sqlx::query("UPDATE users SET token_version = token_version + 1, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct DeleteAccount {
+    password: String,
+}
+
+/// Deletes the account and, through `ON DELETE CASCADE`, every word, SM-2
+/// card, review session and review log stored for it.
+pub async fn delete_account(
+    State(state): State<AppState>,
+    AuthUser(id): AuthUser,
+    Body(input): Body<DeleteAccount>,
+) -> ApiResult<StatusCode> {
+    confirm_password(&state, id, input.password).await?;
+    sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&state.pool).await?;
+    tracing::info!("deleted account {id}");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

@@ -82,6 +82,8 @@ No credit card needed. The server runs on Vercel's Container Runtime (Hobby plan
 
 The API matches the old Express backend under `/api` (`/auth`, `/entries`, `/stats`, `/review`, `/srs`), plus `POST /api/sync`, which the web app uses.
 
+Signed in, **Backup & sync → Account settings** lets you change your password (other devices are signed out), sign out on every device, or delete the account and everything stored for it on the server. Words in the browser are never touched. See [docs/DESIGN.md §14](docs/DESIGN.md#14-account-controls-phase-7).
+
 ## Layout
 
 - `crates/core` — pure-Rust logic (dates, streaks, review, SM-2, import/export, sync rules); shared by the web app and the server

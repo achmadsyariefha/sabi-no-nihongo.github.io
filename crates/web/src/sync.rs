@@ -22,6 +22,7 @@ const SYNC_KEY: &str = "sabi.sync.v1";
 const SERVER_KEY: &str = "sabi.syncServer.v1";
 const DEBOUNCE: Duration = Duration::from_millis(2000);
 const POLL: Duration = Duration::from_secs(5 * 60);
+const ENDED: &str = "You've been signed out on this device (the password was changed or all devices were signed out). Sign in again to keep syncing.";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +39,8 @@ pub enum SyncStatus {
     /// Last successful sync, in ms.
     Synced(i64),
     Failed(String),
+    /// Signed out on purpose, with a note on what happened.
+    SignedOut(String),
 }
 
 #[derive(Clone, Copy)]
@@ -161,8 +164,13 @@ impl AppState {
                     s.status.set(SyncStatus::Synced(clock::now_ms()));
                 }
                 Err(e) if e.is_unauthorized() => {
-                    s.account.set(None);
-                    s.status.set(SyncStatus::Failed("Your sign-in has expired. Please sign in again.".into()));
+                    // Only if the refused token is still ours: a password
+                    // change made meanwhile gave this device a new one.
+                    if s.account.with_untracked(|a| a.as_ref().is_some_and(|a| a.token == account.token)) {
+                        self.session_ended();
+                    } else if s.account.with_untracked(Option::is_some) {
+                        s.again.set(true);
+                    }
                 }
                 Err(e) => s.status.set(SyncStatus::Failed(e.message)),
             }
@@ -193,5 +201,62 @@ impl AppState {
         self.sync.account.set(None);
         self.sync.state.set(SyncState::default());
         self.sync.status.set(SyncStatus::Idle);
+    }
+
+    /// The server no longer accepts this device's token: sign out here and
+    /// say why.
+    fn session_ended(self) {
+        self.sign_out();
+        self.sync.status.set(SyncStatus::Failed(ENDED.into()));
+    }
+
+    /// Turns an error from an account call into a message, signing out here
+    /// if the session had already ended.
+    fn account_error(self, e: ApiError) -> String {
+        if e.is_unauthorized() {
+            self.session_ended();
+        }
+        e.message
+    }
+
+    /// Changes the password. This device stays signed in; every other device
+    /// is signed out.
+    pub async fn change_password(self, current: &str, new: &str) -> Result<(), String> {
+        let Some(account) = self.sync.account.get_untracked() else { return Err("You're not signed in.".into()) };
+        let body = serde_json::json!({ "currentPassword": current, "newPassword": new });
+        let reply: AuthReply = api::call(&account.server, "POST", "/auth/password", Some(&account.token), Some(&body))
+            .await
+            .map_err(|e| self.account_error(e))?;
+        self.sync.account.set(Some(Account { token: reply.token, email: reply.user.email, ..account }));
+        Ok(())
+    }
+
+    /// Signs out every device, this one included. Words stay everywhere.
+    pub async fn sign_out_everywhere(self) -> Result<(), String> {
+        let Some(account) = self.sync.account.get_untracked() else { return Err("You're not signed in.".into()) };
+        let none: Option<&()> = None;
+        api::call::<_, ()>(&account.server, "POST", "/auth/logout-all", Some(&account.token), none)
+            .await
+            .map_err(|e| self.account_error(e))?;
+        self.sign_out();
+        self.sync.status.set(SyncStatus::SignedOut(
+            "Signed out on every device. Your words are still here and on the server.".into(),
+        ));
+        Ok(())
+    }
+
+    /// Deletes the account and everything stored for it on the server, then
+    /// signs out. Words in this browser stay.
+    pub async fn delete_account(self, password: &str) -> Result<(), String> {
+        let Some(account) = self.sync.account.get_untracked() else { return Err("You're not signed in.".into()) };
+        let body = serde_json::json!({ "password": password });
+        api::call::<_, ()>(&account.server, "DELETE", "/auth/me", Some(&account.token), Some(&body))
+            .await
+            .map_err(|e| self.account_error(e))?;
+        self.sign_out();
+        self.sync.status.set(SyncStatus::SignedOut(
+            "Your account and everything stored for it on the server were deleted. Your words are still in this browser.".into(),
+        ));
+        Ok(())
     }
 }

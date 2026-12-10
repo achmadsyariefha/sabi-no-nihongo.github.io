@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app, and vice versa |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7.
 
 ### 1.1 Decisions
 
@@ -340,6 +340,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **4 — Spaced repetition & polish** | `core::srs` (SM-2) with a per-card schedule in `sabi.srs.v1` and a "Due today" review mode; confetti, keyboard shortcuts, PWA manifest + service worker for offline install |
 | **5 — Optional sync** | `crates/server` (Axum + SQLx + Postgres) reusing `core`, porting the Express routes; web app gains an optional "sign in to sync" (see §12) |
 | **6 — Dictionary lookup** | Offline JMdict word list built by `crates/dict-build`; `core::dict` search (kanji, kana, English) and `core::romaji`; "Look up a word" in the entry form fills reading, romaji and translation (see §13) |
+| **7 — Account controls** | Change password, sign out on every device, and delete the account with all its server data, from **Backup & sync → Account settings** (see §14) |
 
 ---
 
@@ -367,7 +368,7 @@ An optional sync server that replaces `japanese-daily-word-backend` (Express + P
 | `GET /stats` | Streaks and counts (computed with `core::streak`) |
 | `GET /review`, `POST /review/reset`, `POST /review/mark` | Daily Known / Need review session |
 | `GET /srs/due`, `POST /srs/review` | SM-2 cards (`core::srs`) |
-
+| `POST /auth/password`, `POST /auth/logout-all`, `DELETE /auth/me` | Account controls (Phase 7, §14) |
 | `POST /sync` | Two-way sync used by the web app (below) |
 
 All routes live under `/api`, as in Express. Differences from Express: word ids are chosen by the client and unique per user (imported backups use ids like `"1"`); the daily goal never blocks a new word (it is a goal, not a limit); words take the web app's JSON shape (`exampleSentence`, ms timestamps).
@@ -407,6 +408,20 @@ Lets you find a word and its meaning without leaving the app, and fills in the f
 
 ---
 
-## 14. Open questions
+## 14. Account controls (Phase 7)
+
+Signed in, **Backup & sync → Account settings** offers three controls. Each one that changes something asks again: the current password, or a confirm button.
+
+| Control | Route | What happens |
+|---|---|---|
+| Change password | `POST /auth/password` `{currentPassword, newPassword}` | New password (8–128 characters) stored; every other device is signed out; the asking device gets a fresh token and stays signed in |
+| Sign out on all devices | `POST /auth/logout-all` → 204 | Every device is signed out, the asking one too. Words stay on each device and on the server |
+| Delete account | `DELETE /auth/me` `{password}` → 204 | The `users` row is deleted; `ON DELETE CASCADE` removes its words, SM-2 cards, review sessions and logs. Words in the browser stay; the email can be used again |
+
+**Ending sessions.** Access tokens are JWTs, which can't be recalled one by one. Instead `users.token_version` (migration `0002`) is copied into each token as `ver`, and the auth extractor compares it with the database on every request. Changing the password or signing out everywhere adds 1, which ends every older token; a deleted user has no row, so their tokens end too. Tokens from before Phase 7 have no `ver` and count as version 0, so nobody is signed out by the upgrade. The extra lookup is one indexed read per request, next to the database in the same region.
+
+**Errors.** A wrong confirming password answers **403**, not 401, so the app can tell it from an ended session. When a sync gets 401 the app signs out on that device and says why; a sync that was already running when this device changed its password is retried with the new token instead.
+
+## 15. Open questions
 
 None blocking. Decisions are recorded in §1.1.

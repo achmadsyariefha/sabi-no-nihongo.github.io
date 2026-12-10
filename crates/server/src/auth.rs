@@ -1,4 +1,8 @@
 //! Passwords (Argon2) and access tokens (JWT, 7 days).
+//!
+//! A token names the user and their `token_version`. Changing the password or
+//! signing out everywhere raises the version in the database, which ends every
+//! token issued before.
 
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -30,22 +34,29 @@ impl Keys {
 struct Claims {
     sub: Uuid,
     exp: u64,
+    /// The user's `token_version` when signed. Missing in tokens from before
+    /// Phase 7, which count as version 0.
+    #[serde(default)]
+    ver: i32,
 }
 
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-pub fn sign_token(keys: &Keys, user_id: Uuid) -> Result<String, AppError> {
-    let claims = Claims { sub: user_id, exp: now_secs() + TOKEN_DAYS * 86_400 };
+pub fn sign_token(keys: &Keys, user_id: Uuid, version: i32) -> Result<String, AppError> {
+    let claims = Claims { sub: user_id, exp: now_secs() + TOKEN_DAYS * 86_400, ver: version };
     encode(&Header::default(), &claims, &keys.encoding).map_err(|err| {
         tracing::error!("could not sign token: {err}");
         AppError::internal()
     })
 }
 
-pub fn verify_token(keys: &Keys, token: &str) -> Option<Uuid> {
-    decode::<Claims>(token, &keys.decoding, &Validation::default()).ok().map(|data| data.claims.sub)
+/// The user id and token version of a well-signed, unexpired token. Whether
+/// that version is still current is checked against the database by
+/// [`AuthUser`].
+pub fn verify_token(keys: &Keys, token: &str) -> Option<(Uuid, i32)> {
+    decode::<Claims>(token, &keys.decoding, &Validation::default()).ok().map(|data| (data.claims.sub, data.claims.ver))
 }
 
 /// Hashes on a blocking thread: Argon2 is slow on purpose.
@@ -79,7 +90,9 @@ pub async fn verify_password(password: String, hash: Option<String>) -> bool {
     .unwrap_or(false)
 }
 
-/// The signed-in user, from `Authorization: Bearer <token>`.
+/// The signed-in user, from `Authorization: Bearer <token>`. The token must
+/// be well signed, unexpired, and of the user's current `token_version`; a
+/// deleted account or an ended session is refused.
 pub struct AuthUser(pub Uuid);
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -92,7 +105,13 @@ impl FromRequestParts<AppState> for AuthUser {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
             .ok_or_else(|| AppError::unauthorized("Missing or invalid Authorization header"))?;
-        verify_token(&state.keys, token).map(AuthUser).ok_or_else(|| AppError::unauthorized("Invalid or expired token"))
+        let expired = || AppError::unauthorized("Invalid or expired token");
+        let (id, version) = verify_token(&state.keys, token).ok_or_else(expired)?;
+        let current: Option<i32> = sqlx::query_scalar("SELECT token_version FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?;
+        if current == Some(version) { Ok(AuthUser(id)) } else { Err(expired()) }
     }
 }
 
@@ -104,11 +123,24 @@ mod tests {
     fn tokens_round_trip_and_reject_other_secrets() {
         let keys = Keys::new("a-secret-that-is-at-least-32-chars!!");
         let id = Uuid::new_v4();
-        let token = sign_token(&keys, id).unwrap();
-        assert_eq!(verify_token(&keys, &token), Some(id));
+        let token = sign_token(&keys, id, 3).unwrap();
+        assert_eq!(verify_token(&keys, &token), Some((id, 3)));
         let other = Keys::new("another-secret-that-is-32-chars-long");
         assert_eq!(verify_token(&other, &token), None);
         assert_eq!(verify_token(&keys, "garbage"), None);
+    }
+
+    #[test]
+    fn tokens_without_a_version_count_as_version_0() {
+        let keys = Keys::new("a-secret-that-is-at-least-32-chars!!");
+        let id = Uuid::new_v4();
+        #[derive(Serialize)]
+        struct Old {
+            sub: Uuid,
+            exp: u64,
+        }
+        let old = encode(&Header::default(), &Old { sub: id, exp: now_secs() + 60 }, &keys.encoding).unwrap();
+        assert_eq!(verify_token(&keys, &old), Some((id, 0)));
     }
 
     #[tokio::test]

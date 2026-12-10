@@ -45,6 +45,7 @@ pub fn normalize_server(input: &str) -> Option<String> {
 }
 
 /// Sends `body` as JSON to `{server}/api{path}` and parses the JSON reply.
+/// An empty reply (204 No Content) reads as JSON `null`, so `T = ()` fits it.
 pub async fn call<B: Serialize, T: DeserializeOwned>(
     server: &str,
     method: &str,
@@ -78,7 +79,8 @@ pub async fn call<B: Serialize, T: DeserializeOwned>(
             .unwrap_or_else(|| format!("The server answered {}.", response.status()));
         return Err(ApiError { message, status: Some(response.status()) });
     }
-    serde_json::from_str(&text)
+    let text = if text.trim().is_empty() { "null" } else { text.as_str() };
+    serde_json::from_str(text)
         .map_err(|_| ApiError { message: "The server sent something unexpected.".into(), status: Some(response.status()) })
 }
 
