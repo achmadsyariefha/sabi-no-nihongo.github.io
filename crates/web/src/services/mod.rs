@@ -1,6 +1,7 @@
 pub mod api;
 pub mod base;
 pub mod clock;
+pub mod dictionary;
 pub mod files;
 pub mod ids;
 pub mod speech;

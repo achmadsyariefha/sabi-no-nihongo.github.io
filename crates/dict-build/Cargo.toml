@@ -1,0 +1,12 @@
+[package]
+name = "sabi-dict-build"
+description = "Builds the web app's offline word list from a jmdict-simplified JSON file."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sabi-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

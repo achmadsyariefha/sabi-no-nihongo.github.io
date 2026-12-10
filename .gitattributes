@@ -1,0 +1,2 @@
+# The dictionary word list is served as is; keep its line endings the same everywhere.
+*.tsv text eol=lf
