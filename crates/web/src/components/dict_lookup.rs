@@ -1,11 +1,16 @@
 //! "Look up a word": searches the offline dictionary and fills in the form.
+//!
+//! Finds words typed in kanji, kana, romaji or English, and inflected forms
+//! (食べた finds 食べる). Each result can show its kanji: strokes, school
+//! grade, readings and meanings.
 
 use leptos::ev::KeyboardEvent;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::EntryDraft;
 use sabi_core::dict::{DEFAULT_LIMIT, Word};
-use sabi_core::romaji::to_romaji;
+use sabi_core::kanji::Kanji;
+use sabi_core::romaji::{from_romaji, to_romaji};
 
 use crate::components::icon::{Icon, IconName};
 use crate::services::dictionary;
@@ -13,6 +18,37 @@ use crate::services::dictionary;
 const INPUT: &str = "w-full rounded-xl border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-950 pl-9 pr-3 py-2 text-sm text-zinc-900 dark:text-dim-100 placeholder:text-zinc-400 dark:placeholder:text-dim-600 focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800";
 /// Senses shown per result; the rest are in the dictionary but rarely needed.
 const SHOWN_SENSES: usize = 3;
+
+/// A result as the list shows it.
+#[derive(Clone, PartialEq)]
+struct Shown {
+    word: Word,
+    /// Inflections undone to reach the word, dictionary form outward.
+    inflection: Vec<&'static str>,
+    from_romaji: bool,
+}
+
+/// One line about a kanji: `"9 strokes · grade 2 · #328 most used"`.
+fn kanji_summary(k: &Kanji) -> String {
+    let mut parts = vec![format!("{} stroke{}", k.strokes, if k.strokes == 1 { "" } else { "s" })];
+    parts.extend(k.grade_label());
+    parts.extend(k.frequency.map(|f| format!("#{f} most used")));
+    parts.join(" · ")
+}
+
+/// KANJIDIC marks where a kun reading's kana ending starts with `.`:
+/// `た.べる` is read た for the kanji, then べる. Returns (`"た"`, `"べる"`).
+fn split_okurigana(reading: &str) -> (String, String) {
+    match reading.split_once('.') {
+        Some((stem, ending)) => (stem.to_owned(), ending.to_owned()),
+        None => (reading.to_owned(), String::new()),
+    }
+}
+
+/// `"negative → past"`: how the typed text was undone, read outward.
+fn inflection_note(reasons: &[&str]) -> String {
+    reasons.join(" → ")
+}
 
 #[derive(Clone, PartialEq)]
 enum Status {
@@ -59,9 +95,18 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
         }
         let q = query.get();
         dictionary::loaded()
-            .map(|d| d.search(&q, DEFAULT_LIMIT).into_iter().cloned().collect::<Vec<Word>>())
+            .map(|d| {
+                d.lookup(&q, DEFAULT_LIMIT)
+                    .into_iter()
+                    .map(|h| Shown { word: h.word.clone(), inflection: h.inflection, from_romaji: h.from_romaji })
+                    .collect::<Vec<Shown>>()
+            })
             .unwrap_or_default()
     });
+    // "Reading “taberu” as たべる" when romaji found something.
+    let romaji_note = move || {
+        results.with(|r| r.iter().any(|s| s.from_romaji)).then(|| from_romaji(&query.get())).flatten()
+    };
 
     let use_word = move |word: Word| {
         draft.update(|d| fill(d, &word));
@@ -74,7 +119,7 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
         "Enter" => {
             ev.prevent_default();
             if let Some(first) = results.get_untracked().into_iter().next() {
-                use_word(first);
+                use_word(first.word);
             }
         }
         "Escape" if !query.get_untracked().is_empty() => {
@@ -88,12 +133,12 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
     let message = move || -> Option<String> {
         let q = query.get();
         match status.get() {
-            Status::Loading if !q.trim().is_empty() => Some("Loading the dictionary (once, about 0.7 MB)…".to_owned()),
+            Status::Loading if !q.trim().is_empty() => Some("Loading the dictionary (once, about 0.8 MB)…".to_owned()),
             Status::Failed(msg) => Some(msg),
             Status::Ready if !q.trim().is_empty() && results.with(Vec::is_empty) => Some(if q.is_ascii() {
-                "No matches. Try a single English word, or type the word in Japanese.".to_owned()
+                "No matches. Try one English word, or the Japanese in romaji (taberu) or kana.".to_owned()
             } else {
-                "No matches. Try the dictionary form (食べる, not 食べた).".to_owned()
+                "No matches. Check the spelling, or leave out particles like を or が.".to_owned()
             }),
             _ => None,
         }
@@ -116,7 +161,7 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
                     autocomplete="off"
                     spellcheck="false"
                     class=format!("{INPUT} font-jp")
-                    placeholder="食べる, たべる or eat"
+                    placeholder="食べた, taberu or eat"
                     aria-describedby="dict-status"
                     prop:value=move || query.get()
                     on:focus=move |_| ensure_loaded()
@@ -130,6 +175,17 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
             </div>
             <div id="dict-status" role="status" class="text-xs text-zinc-500 dark:text-dim-400">
                 {move || message()}
+                {move || {
+                    romaji_note()
+                        .map(|kana| {
+                            view! {
+                                <span>
+                                    "Reading “" {query.get().trim().to_owned()} "” as "
+                                    <span class="font-jp">{kana}</span> "."
+                                </span>
+                            }
+                        })
+                }}
                 {move || {
                     matches!(status.get(), Status::Failed(_))
                         .then(|| {
@@ -160,8 +216,16 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
             <ul class="divide-y divide-zinc-100 dark:divide-dim-800" aria-label="Dictionary results">
                 <For
                     each=move || results.get().into_iter().enumerate()
-                    key=|(i, w)| (*i, w.to_line())
-                    children=move |(_, word)| {
+                    key=|(i, s)| (*i, s.word.to_line(), s.inflection.join(","))
+                    children=move |(_, shown)| {
+                        let Shown { word, inflection, .. } = shown;
+                        let typed = query.get_untracked().trim().to_owned();
+                        let note = (!inflection.is_empty()).then(|| inflection_note(&inflection));
+                        let kanji: Vec<Kanji> = dictionary::kanji()
+                            .zip(word.written.first())
+                            .map(|(list, w)| list.in_text(w).into_iter().cloned().collect())
+                            .unwrap_or_default();
+                        let open_kanji = RwSignal::new(None::<char>);
                         let head = word.headword().to_owned();
                         let reading = (word.reading() != head).then(|| word.reading().to_owned());
                         let hint = word.kanji_hint().map(str::to_owned);
@@ -198,6 +262,14 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
                                                 }
                                             })}
                                     </p>
+                                    {note
+                                        .map(|n| {
+                                            view! {
+                                                <p class="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                                    "from " <span class="font-jp">{typed.clone()}</span> ": " {n}
+                                                </p>
+                                            }
+                                        })}
                                     <ol class="mt-0.5 text-sm text-zinc-600 dark:text-dim-300 space-y-0.5">
                                         {senses
                                             .into_iter()
@@ -227,6 +299,7 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
                                                 </p>
                                             }
                                         })}
+                                    <KanjiDetails kanji open=open_kanji />
                                 </div>
                                 <button
                                     type="button"
@@ -253,6 +326,14 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
                     class="underline hover:text-zinc-600 dark:hover:text-dim-300"
                 >
                     "JMdict"
+                </a> " and "
+                <a
+                    href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project"
+                    target="_blank"
+                    rel="noopener"
+                    class="underline hover:text-zinc-600 dark:hover:text-dim-300"
+                >
+                    "KANJIDIC"
                 </a> " by the "
                 <a
                     href="https://www.edrdg.org/edrdg/licence.html"
@@ -267,9 +348,120 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
     }
 }
 
+/// Buttons for a word's kanji; the one chosen opens its details below.
+#[component]
+fn KanjiDetails(kanji: Vec<Kanji>, open: RwSignal<Option<char>>) -> impl IntoView {
+    if kanji.is_empty() {
+        return ().into_any();
+    }
+    let details = kanji.clone();
+    view! {
+        <div class="mt-1.5">
+            <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Kanji details">
+                {kanji
+                    .into_iter()
+                    .map(|k| {
+                        let c = k.literal;
+                        view! {
+                            <button
+                                type="button"
+                                class=move || {
+                                    format!(
+                                        "font-jp text-sm px-1.5 py-0.5 rounded-md border {}",
+                                        if open.get() == Some(c) {
+                                            "border-indigoPaper-400 bg-indigoPaper-50 dark:bg-indigoPaper-950/50 text-indigoPaper-700 dark:text-indigoPaper-200"
+                                        } else {
+                                            "border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                                        },
+                                    )
+                                }
+                                aria-expanded=move || (open.get() == Some(c)).to_string()
+                                aria-label=format!("Kanji {c}")
+                                on:click=move |_| open.update(|o| *o = if *o == Some(c) { None } else { Some(c) })
+                            >
+                                {c.to_string()}
+                            </button>
+                        }
+                    })
+                    .collect_view()}
+            </div>
+            {move || {
+                let c = open.get()?;
+                let k = details.iter().find(|k| k.literal == c)?.clone();
+                let list = |items: &[String]| items.join("、");
+                Some(
+                    view! {
+                        <div class="mt-2 flex gap-3 rounded-xl bg-zinc-50 dark:bg-dim-900 p-3">
+                            <span class="font-jp text-4xl leading-none text-zinc-900 dark:text-white">{c.to_string()}</span>
+                            <dl class="min-w-0 text-xs text-zinc-600 dark:text-dim-300 space-y-0.5">
+                                <dd class="text-zinc-500 dark:text-dim-400">{kanji_summary(&k)}</dd>
+                                {(!k.meanings.is_empty())
+                                    .then(|| view! { <dd class="text-zinc-800 dark:text-dim-100">{k.meanings.join(", ")}</dd> })}
+                                {(!k.on.is_empty())
+                                    .then(|| {
+                                        view! {
+                                            <dd>
+                                                <dt class="inline font-semibold">"On: "</dt>
+                                                <span class="font-jp">{list(&k.on)}</span>
+                                            </dd>
+                                        }
+                                    })}
+                                {(!k.kun.is_empty())
+                                    .then(|| {
+                                        let n = k.kun.len();
+                                        view! {
+                                            <dd>
+                                                <dt class="inline font-semibold">"Kun: "</dt>
+                                                <span class="font-jp">
+                                                    {k
+                                                        .kun
+                                                        .iter()
+                                                        .enumerate()
+                                                        .map(|(i, r)| {
+                                                            let (stem, ending) = split_okurigana(r);
+                                                            view! {
+                                                                {stem}
+                                                                <span class="text-zinc-400 dark:text-dim-500">{ending}</span>
+                                                                {(i + 1 < n).then_some("、")}
+                                                            }
+                                                        })
+                                                        .collect_view()}
+                                                </span>
+                                            </dd>
+                                        }
+                                    })}
+                            </dl>
+                        </div>
+                    },
+                )
+            }}
+        </div>
+    }
+    .into_any()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kanji_summary_and_inflection_note() {
+        let k = Kanji {
+            literal: '食',
+            strokes: 9,
+            grade: Some(2),
+            frequency: Some(328),
+            on: vec![],
+            kun: vec![],
+            meanings: vec![],
+        };
+        assert_eq!(kanji_summary(&k), "9 strokes · grade 2 · #328 most used");
+        let one = Kanji { literal: '一', strokes: 1, grade: None, frequency: None, ..k };
+        assert_eq!(kanji_summary(&one), "1 stroke");
+        assert_eq!(inflection_note(&["negative", "past"]), "negative → past");
+        assert_eq!(split_okurigana("た.べる"), ("た".to_owned(), "べる".to_owned()));
+        assert_eq!(split_okurigana("もの"), ("もの".to_owned(), String::new()));
+    }
 
     fn eat() -> Word {
         Word {

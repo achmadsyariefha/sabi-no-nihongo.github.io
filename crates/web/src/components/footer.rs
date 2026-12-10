@@ -18,6 +18,15 @@ pub fn Footer() -> impl IntoView {
                 >
                     "JMdict"
                 </a>
+                " and "
+                <a
+                    href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project"
+                    target="_blank"
+                    rel="noopener"
+                    class="underline hover:text-zinc-700 dark:hover:text-dim-300"
+                >
+                    "KANJIDIC"
+                </a>
                 ", the property of the "
                 <a
                     href="https://www.edrdg.org/edrdg/licence.html"

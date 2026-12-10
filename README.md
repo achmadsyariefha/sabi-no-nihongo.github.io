@@ -35,17 +35,24 @@ To try a subpath build locally: `trunk build --public-url /sabi-no-nihongo.githu
 
 ## Dictionary
 
-The add/edit form has a **Look up a word** box. It searches an offline word list (about 22,700 common words from [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project)) by kanji, kana or English, and fills in the reading, romaji and translation. The list (`public/dict/*.tsv`, about 0.7 MB compressed) is downloaded the first time someone looks a word up, then kept for offline use.
+The add/edit form has a **Look up a word** box. It searches an offline word list (about 22,700 common words from [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project)) and fills in the reading, romaji and translation. You can type:
 
-To update it to a newer JMdict, download `jmdict-eng-common-*.json.zip` from [jmdict-simplified releases](https://github.com/scriptin/jmdict-simplified/releases), unzip it, and run from the repo root:
+- kanji or kana: `食べる`, `たべる`, `コーヒー`
+- an inflected form: `食べなかった`, `飲みました`, `勉強した` find `食べる`, `飲む`, `勉強`, with a note on what was undone (negative → past)
+- romaji: `taberu`, `tabeta`, `koohii`, `tōkyō`
+- English: `eat`, `coffee`
+
+Each result also shows its kanji; tap one for its stroke count, school grade, readings and meanings (from [KANJIDIC](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project), about 3,300 kanji). Both lists (`public/dict/*.tsv`, about 0.8 MB compressed together) are downloaded the first time someone looks a word up, then kept for offline use.
+
+To update them, download `jmdict-eng-common-*.json.zip` and `kanjidic2-en-*.json.zip` from [jmdict-simplified releases](https://github.com/scriptin/jmdict-simplified/releases), unzip them, and run from the repo root:
 
 ```bash
-cargo run --release -p sabi-dict-build -- path/to/jmdict-eng-common-<version>.json
+cargo run --release -p sabi-dict-build -- path/to/jmdict-eng-common-<version>.json path/to/kanjidic2-en-<version>.json
 ```
 
-It writes a new `public/dict/jmdict-eng-common-<date>.tsv`, removes the old one and updates the `sabi-dict` tag in `index.html`. Commit all three.
+Either file can be given alone. It writes new `public/dict/jmdict-eng-common-<date>.tsv` and `public/dict/kanjidic2-en-<date>.tsv`, removes the old ones and updates the `sabi-dict` and `sabi-kanji` tags in `index.html`. Commit them all.
 
-JMdict is the property of the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance with the Group's [licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0). The word list in `public/dict` is under the same licence; the app credits it in the footer and under the lookup box.
+JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance with the Group's [licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0). The lists in `public/dict` are under the same licence; the app credits them in the footer and under the lookup box.
 
 ## Sync server (optional)
 
