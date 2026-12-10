@@ -64,7 +64,7 @@ No credit card needed. The server runs on Vercel's Container Runtime (Hobby plan
 3. Open `https://<project>.vercel.app/api/health`; it should say `{"status":"ok"}`.
 4. The Pages build fills in the sign-in form with `https://sabi-no-nihongo-sync.vercel.app`. To use another server, add a repository variable `SABI_API_URL` (**Settings → Secrets and variables → Actions → Variables**).
 
-Vercel scales the server to zero after 5 idle minutes; the next request starts it again in a few seconds. [`vercel.json`](vercel.json) skips builds when only the web app changed.
+[`vercel.json`](vercel.json) runs the server in Singapore (`sin1`), next to the Neon database; if you pick another Neon region, change it to match. Vercel scales the server to zero after 5 idle minutes; the next request starts it again in a few seconds. [`vercel.json`](vercel.json) skips builds when only the web app changed.
 
 The API matches the old Express backend under `/api` (`/auth`, `/entries`, `/stats`, `/review`, `/srs`), plus `POST /api/sync`, which the web app uses.
 
