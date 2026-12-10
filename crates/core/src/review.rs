@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::DateKey;
 use crate::model::DailyEntry;
+use crate::quiz::QuizMode;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +29,8 @@ pub enum Mark {
 pub struct ReviewSession {
     pub date_key: DateKey,
     pub filter: ReviewFilter,
+    /// How cards are asked. Kept from day to day, like the filter.
+    pub mode: QuizMode,
     /// Position in the deck. `deck.len()` means the summary is showing.
     pub current_index: usize,
     pub known: Vec<String>,
@@ -48,6 +51,7 @@ impl ReviewSession {
         Self {
             date_key: today,
             filter: ReviewFilter::All,
+            mode: QuizMode::Flashcards,
             current_index: 0,
             known: Vec::new(),
             need_review: Vec::new(),
@@ -57,9 +61,9 @@ impl ReviewSession {
     }
 
     /// The saved session if it is from `today`, otherwise a fresh one that
-    /// keeps the filter.
+    /// keeps the filter and mode.
     pub fn for_today(self, today: DateKey) -> Self {
-        if self.date_key == today { self } else { Self { filter: self.filter, ..Self::new(today) } }
+        if self.date_key == today { self } else { Self { filter: self.filter, mode: self.mode, ..Self::new(today) } }
     }
 
     /// Cards to review today. See [`deck`].
@@ -123,7 +127,7 @@ impl ReviewSession {
 
     /// Clears today's marks and starts from the first card.
     pub fn restart(&mut self) {
-        *self = Self { filter: self.filter, order: std::mem::take(&mut self.order), ..Self::new(self.date_key) };
+        *self = Self { filter: self.filter, mode: self.mode, order: std::mem::take(&mut self.order), ..Self::new(self.date_key) };
     }
 }
 
@@ -204,12 +208,14 @@ mod tests {
     fn new_day_starts_over_but_keeps_filter() {
         let mut s = ReviewSession::new(d("2026-11-11"));
         s.set_filter(ReviewFilter::Favorites);
+        s.mode = QuizMode::Choice;
         s.mark("a", Mark::Known, 3);
         let same = s.clone().for_today(d("2026-11-11"));
         assert_eq!(same, s);
         let next = s.for_today(d("2026-11-12"));
         assert_eq!(next.date_key, d("2026-11-12"));
         assert_eq!(next.filter, ReviewFilter::Favorites);
+        assert_eq!(next.mode, QuizMode::Choice);
         assert!(next.known.is_empty());
         assert_eq!(next.current_index, 0);
     }
@@ -244,6 +250,9 @@ mod tests {
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(json["dateKey"], "2026-11-11");
         assert_eq!(json["filter"], "all");
+        assert_eq!(json["mode"], "flashcards");
+        let old: ReviewSession = serde_json::from_str(r#"{"dateKey":"2026-11-11","filter":"due"}"#).unwrap();
+        assert_eq!((old.filter, old.mode), (ReviewFilter::Due, QuizMode::Flashcards));
         assert_eq!(json["needReview"][0], "x");
         let back: ReviewSession = serde_json::from_value(json).unwrap();
         assert_eq!(back, s);

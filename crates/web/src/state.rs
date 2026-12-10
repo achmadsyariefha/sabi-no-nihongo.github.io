@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use leptos::prelude::*;
 use sabi_core::activity::{self, DayCounts};
+use sabi_core::history::{self, ReviewEvent};
 use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
@@ -19,6 +20,7 @@ const CUSTOM_TAGS_KEY: &str = "sabi.customTags.v1";
 const REVIEW_LOG_KEY: &str = "sabi.reviewLog.v1";
 const REVIEW_SESSION_KEY: &str = "sabi.reviewSession.v1";
 const SRS_KEY: &str = "sabi.srs.v1";
+const HISTORY_KEY: &str = "sabi.reviewHistory.v1";
 
 #[derive(Clone, Copy)]
 pub struct AppState {
@@ -35,6 +37,9 @@ pub struct AppState {
     pub stats: Memo<StreakStats>,
     /// Flashcards reviewed per day (filled by the Review page).
     pub review_log: RwSignal<DayCounts>,
+    /// Every answer on the Review page (newest last), for the stats.
+    /// Kept on this device only.
+    pub history: RwSignal<Vec<ReviewEvent>>,
     /// Today's flashcard progress; starts over at local midnight.
     pub review: RwSignal<ReviewSession>,
     /// Whether the Backup window is open.
@@ -80,6 +85,15 @@ impl AppState {
             });
         });
 
+        let history = RwSignal::new(storage::load_list::<ReviewEvent>(HISTORY_KEY));
+        Effect::new(move |prev: Option<()>| {
+            history.with(|h| {
+                if prev.is_some() {
+                    storage::save(HISTORY_KEY, h);
+                }
+            });
+        });
+
         let saved_review = storage::load::<Option<ReviewSession>>(REVIEW_SESSION_KEY);
         let review = RwSignal::new(saved_review.unwrap_or_default().for_today(today.get_untracked()));
         Effect::new(move |_| review.with(|r| storage::save(REVIEW_SESSION_KEY, r)));
@@ -104,7 +118,7 @@ impl AppState {
             Duration::from_secs(60),
         );
 
-        Self { settings, is_dark, entries, custom_tags, editing: RwSignal::new(None), today, stats, review_log, review,
+        Self { settings, is_dark, entries, custom_tags, editing: RwSignal::new(None), today, stats, review_log, history, review,
             backup_open: RwSignal::new(false),
             srs: srs_signal,
             due_count,
@@ -173,8 +187,7 @@ impl AppState {
             r.mark(id, mark, deck_len);
             r.last_updated = clock::now_ms();
         });
-        let day = self.today.get_untracked();
-        self.review_log.update(|log| activity::record_review(log, day));
+        self.record_answer(id, mark == Mark::Known);
     }
 
     /// Answers a Due card: updates its SM-2 schedule and the review log.
@@ -184,8 +197,16 @@ impl AppState {
             let next = s.get(id).cloned().unwrap_or_default().review(rating, now);
             s.insert(id.to_owned(), next);
         });
+        self.record_answer(id, rating == Rating::Pass);
+    }
+
+    /// Counts an answer in today's review log and the history.
+    fn record_answer(self, id: &str, correct: bool) {
         let day = self.today.get_untracked();
         self.review_log.update(|log| activity::record_review(log, day));
+        let mode = self.review.with_untracked(|r| r.mode);
+        let event = ReviewEvent { at: clock::now_ms(), id: id.to_owned(), correct, mode };
+        self.history.update(|h| history::record(h, event));
     }
 
     /// Fires confetti (unless the user prefers reduced motion).
@@ -213,8 +234,9 @@ impl AppState {
         self.custom_tags.set(Vec::new());
         self.review.set(ReviewSession::new(self.today.get_untracked()));
         self.review_log.set(DayCounts::new());
+        self.history.set(Vec::new());
         self.srs.set(Schedule::new());
-        for key in [ENTRIES_KEY, CUSTOM_TAGS_KEY, REVIEW_LOG_KEY, SRS_KEY] {
+        for key in [ENTRIES_KEY, CUSTOM_TAGS_KEY, REVIEW_LOG_KEY, SRS_KEY, HISTORY_KEY] {
             storage::remove(&format!("{key}.backup"));
         }
     }

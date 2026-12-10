@@ -54,6 +54,10 @@ Either file can be given alone. It writes new `public/dict/jmdict-eng-common-<da
 
 JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance with the Group's [licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0). The lists in `public/dict` are under the same licence; the app credits them in the footer and under the lookup box.
 
+## Review
+
+The **Review** page goes through your words as flashcards, or as quizzes the app grades for you (**Ask by**: *Type reading*, kana or romaji; *Pick meaning*, out of four). Use **All**, **Favorites**, or **Due** for spaced repetition. **Your progress** under the card shows how often you answered right over 7 and 30 days, your review streak, the last two weeks, how many words are learned, and the words you miss most. That history stays in this browser; it isn't synced or included in backups.
+
 ## Sync server (optional)
 
 The app works fully offline. `crates/server` is an optional Axum + Postgres server that lets several devices share one journal: open **Backup & sync** (the ⤓ button), enter the server address, and sign in or create an account.
@@ -93,7 +97,7 @@ Signed in, **Backup & sync → Account settings** lets you change your password 
 
 ## Layout
 
-- `crates/core` — pure-Rust logic (dates, streaks, review, SM-2, import/export, sync rules); shared by the web app and the server
+- `crates/core` — pure-Rust logic (dates, streaks, review, quizzes and stats, SM-2, import/export, sync rules); shared by the web app and the server
 - `crates/web` — Leptos UI, browser services (storage, clock, theme, sync)
 - `crates/server` — optional sync server (Axum, SQLx, Postgres)
 - `crates/dict-build` — turns a JMdict file into the app's offline word list (`public/dict`)

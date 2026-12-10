@@ -2,6 +2,7 @@ use leptos::ev;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use sabi_core::DailyEntry;
+use sabi_core::quiz::{self, CHOICES, QuizMode};
 use sabi_core::review::{self, Mark, ReviewFilter};
 use sabi_core::srs::{self, Rating};
 use wasm_bindgen::JsCast;
@@ -9,12 +10,27 @@ use wasm_bindgen::JsCast;
 use crate::components::empty_state::EmptyState;
 use crate::components::heatmap::{Heatmap, Palette};
 use crate::components::icon::{Icon, IconName};
+use crate::components::quiz_card::QuizCard;
+use crate::components::review_stats::ReviewStatsPanel;
 use crate::services::base::app_href;
 use crate::services::{clock, speech};
 use crate::state::use_app_state;
 
 const TOOL_BTN: &str = "p-2 rounded-xl bg-white dark:bg-dim-800 border border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-700 transition-colors";
 const NAV_BTN: &str = "px-4 py-2.5 rounded-xl bg-white dark:bg-dim-800 border border-zinc-200 dark:border-dim-700 text-xs font-bold text-zinc-700 dark:text-dim-300 disabled:opacity-40 hover:bg-zinc-50 dark:hover:bg-dim-700 flex items-center gap-1.5";
+
+/// A number in `0..n`.
+fn random_below(n: usize) -> usize {
+    (js_sys::Math::random() * n as f64) as usize % n
+}
+
+fn short_label(mode: QuizMode) -> &'static str {
+    match mode {
+        QuizMode::Flashcards => "Flashcards",
+        QuizMode::TypeReading => "Type reading",
+        QuizMode::Choice => "Pick meaning",
+    }
+}
 
 fn filter_btn(active: bool) -> &'static str {
     if active {
@@ -64,7 +80,45 @@ pub fn ReviewPage() -> impl IntoView {
         flipped.set(false);
     });
 
+    let mode = move || session.with(|s| s.mode);
+    // The card being asked, and a count of answers so a card that comes
+    // straight back (a missed Due word) is asked afresh.
+    let current = Memo::new(move |_| {
+        let i = index.get();
+        deck.with(|d| d.get(i).cloned())
+    });
+    let current_id = Memo::new(move |_| current.with(|c| c.as_ref().map(|c| c.id.clone())));
+    let asked = RwSignal::new(0u32);
+    let typed = RwSignal::new(String::new());
+    let result = RwSignal::new(None::<bool>);
+    let picked = RwSignal::new(None::<usize>);
+    let choice = Memo::new(move |_| {
+        current_id.track();
+        asked.track();
+        if mode() != QuizMode::Choice {
+            return None;
+        }
+        let card = current.get_untracked()?;
+        state.entries.with_untracked(|pool| quiz::meaning_choices(&card, pool, random_below))
+    });
+    // Whether the current card can be asked in the chosen mode; if not it
+    // is shown as a flashcard.
+    let quizzable = Memo::new(move |_| match mode() {
+        QuizMode::Flashcards => false,
+        QuizMode::TypeReading => current.with(|c| c.as_ref().is_some_and(|c| !quiz::reading_answers(c).is_empty())),
+        QuizMode::Choice => choice.with(Option::is_some),
+    });
+    Effect::new(move |_| {
+        current_id.track();
+        asked.track();
+        mode();
+        typed.set(String::new());
+        result.set(None);
+        picked.set(None);
+    });
+
     let filter = move || session.with(|s| s.filter);
+    let set_mode = move |m: QuizMode| session.update(|s| s.mode = m);
     let set_filter = move |f: ReviewFilter| session.update(|s| s.set_filter(f));
     let go_to = move |i: usize| {
         let n = deck.with_untracked(Vec::len);
@@ -101,7 +155,32 @@ pub fn ReviewPage() -> impl IntoView {
         }
     };
 
+    let check = move || {
+        if result.get_untracked().is_some() {
+            return;
+        }
+        let right = current.with_untracked(|c| c.as_ref().and_then(|c| quiz::check_reading(c, &typed.get_untracked())));
+        if right.is_some() {
+            result.set(right);
+        }
+    };
+    let pick = move |i: usize| {
+        if result.get_untracked().is_none() {
+            picked.set(Some(i));
+            result.set(choice.with_untracked(|c| c.as_ref().map(|c| c.answer == i)));
+        }
+    };
+    let next = move || {
+        // Cleared first, so a second Enter can't answer the next card too.
+        if let Some(right) = result.get_untracked() {
+            result.set(None);
+            answer(right);
+            asked.update(|n| *n += 1);
+        }
+    };
+
     // Keyboard: Space flips, 1 = need review, 2 = remembered, arrows move.
+    // In the quiz modes: 1–4 pick a meaning, Enter moves on.
     let handle = window_event_listener(ev::keydown, move |e| {
         if state.backup_open.get_untracked() || e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
             return;
@@ -118,6 +197,23 @@ pub fn ReviewPage() -> impl IntoView {
             }
         }
         let due = filter() == ReviewFilter::Due;
+        if quizzable.get_untracked() {
+            match key.as_str() {
+                "Enter" | " " if result.get_untracked().is_some() => {
+                    e.prevent_default();
+                    next();
+                }
+                "ArrowLeft" if !due => go_to(index.get_untracked().saturating_sub(1)),
+                "ArrowRight" if !due => go_to(index.get_untracked() + 1),
+                k if mode() == QuizMode::Choice => {
+                    if let Some(n) = k.parse::<usize>().ok().filter(|n| (1..=CHOICES).contains(n)) {
+                        pick(n - 1);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         match key.as_str() {
             " " => {
                 e.prevent_default();
@@ -134,7 +230,7 @@ pub fn ReviewPage() -> impl IntoView {
     let shuffle = move |_| {
         deck.with_untracked(|d| {
             let refs: Vec<&DailyEntry> = d.iter().collect();
-            session.update(|s| s.shuffle(&refs, |n| (js_sys::Math::random() * n as f64) as usize % n));
+            session.update(|s| s.shuffle(&refs, random_below));
         });
     };
     let restart = move |_| {
@@ -213,6 +309,62 @@ pub fn ReviewPage() -> impl IntoView {
                 </Show>
             </div>
         </div>
+    };
+
+    let mode_picker = view! {
+        <div class="flex items-center gap-2 text-xs">
+            <span class="hidden sm:inline text-zinc-500 dark:text-dim-400 font-semibold">"Ask by"</span>
+            <div
+                class="flex items-center bg-zinc-100 dark:bg-dim-800 p-1 rounded-xl border border-zinc-200 dark:border-dim-700"
+                role="group"
+                aria-label="How to ask each card"
+            >
+                {QuizMode::ALL
+                    .iter()
+                    .map(|&m| {
+                        view! {
+                            <button
+                                type="button"
+                                class=move || filter_btn(mode() == m)
+                                aria-pressed=move || (mode() == m).to_string()
+                                title=m.label()
+                                on:click=move |_| set_mode(m)
+                            >
+                                {short_label(m)}
+                            </button>
+                        }
+                    })
+                    .collect_view()}
+            </div>
+        </div>
+    };
+
+    // Why a card is shown as a flashcard in a quiz mode.
+    let fallback_note = move || match mode() {
+        QuizMode::TypeReading => Some("No reading saved: flip it instead"),
+        QuizMode::Choice => Some("Needs 2+ words with meanings: flip it instead"),
+        QuizMode::Flashcards => None,
+    };
+    let quiz_card = move |card: DailyEntry, info: Option<String>| {
+        view! {
+            <QuizCard
+                card
+                mode=mode()
+                choice=choice.get_untracked()
+                typed
+                result
+                picked
+                info=info.unwrap_or_default()
+                on_check=Callback::new(move |_| check())
+                on_reveal=Callback::new(move |_| {
+                    if result.get_untracked().is_none() {
+                        result.set(Some(false));
+                    }
+                })
+                on_pick=Callback::new(pick)
+                on_next=Callback::new(move |_| next())
+            />
+        }
     };
 
     let progress = move || {
@@ -325,6 +477,18 @@ pub fn ReviewPage() -> impl IntoView {
                 Some(c) if c.interval == 1 => "Last gap: 1 day".to_owned(),
                 Some(c) => format!("Last gap: {} days", c.interval),
             };
+            if quizzable.get() {
+                return view! {
+                    <div class="space-y-6">
+                        {due_progress} {quiz_card(card, Some(info))} {quiz_hint(mode())}
+                    </div>
+                }
+                .into_any();
+            }
+            let info = match fallback_note() {
+                Some(note) => format!("{info} · {note}"),
+                None => info,
+            };
             return view! {
                 <div class="space-y-6">
                     {due_progress}
@@ -373,10 +537,30 @@ pub fn ReviewPage() -> impl IntoView {
         let card = deck.with_untracked(|d| d[i].clone());
         let current_mark = session.with(|s| s.mark_of(&card.id));
         let at_start = i == 0;
+        if quizzable.get() {
+            return view! {
+                <div class="space-y-6">
+                    {progress}
+                    {quiz_card(card, None)}
+                    <div class="flex items-center gap-2 justify-between sm:justify-start">
+                        <button type="button" class=NAV_BTN disabled={at_start} on:click=move |_| go_to(i.saturating_sub(1))>
+                            <Icon name=IconName::ChevronLeft />
+                            "Previous"
+                        </button>
+                        <button type="button" class=NAV_BTN on:click=move |_| go_to(i + 1)>
+                            "Skip"
+                            <Icon name=IconName::ChevronRight />
+                        </button>
+                    </div>
+                    {quiz_hint(mode())}
+                </div>
+            }
+            .into_any();
+        }
         view! {
             <div class="space-y-6">
                 {progress}
-                <Flashcard card=card.clone() flipped current_mark />
+                <Flashcard card=card.clone() flipped current_mark info=fallback_note().unwrap_or_default() />
                 <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
                     <div class="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-start">
                         <button type="button" class=NAV_BTN disabled={at_start} on:click=move |_| go_to(i.saturating_sub(1))>
@@ -412,7 +596,11 @@ pub fn ReviewPage() -> impl IntoView {
     view! {
         <div class="max-w-2xl mx-auto space-y-6">
             {header}
+            {mode_picker}
             {main}
+            <Show when=move || state.entries.with(|l| !l.is_empty())>
+                <ReviewStatsPanel />
+            </Show>
             <Heatmap title="Cards reviewed" unit="reviews" counts=state.review_log palette=Palette::Matcha />
         </div>
     }
@@ -539,7 +727,7 @@ fn Flashcard(
                 <div class="flex items-center gap-2">
                     <span class="font-semibold uppercase tracking-wider">{move || if flipped.get() { "Back" } else { "Front" }}</span>
                     {badge}
-                    {info
+                    {info.filter(|i| !i.is_empty())
                         .map(|i| {
                             view! {
                                 <span class="px-2 py-0.5 rounded-full bg-indigoPaper-50 dark:bg-dim-800 text-indigoPaper-600 dark:text-indigoPaper-300 font-semibold text-[10px]">
@@ -596,6 +784,19 @@ fn Flashcard(
                 </div>
             </div>
         </section>
+    }
+}
+
+/// Keyboard shortcuts in the quiz modes, larger screens only.
+fn quiz_hint(mode: QuizMode) -> impl IntoView {
+    view! {
+        <p class="hidden sm:block text-center text-[11px] text-zinc-400 dark:text-dim-500">
+            "Keys: "
+            {(mode == QuizMode::Choice).then(|| view! { <kbd class="font-sans font-semibold">"1–4"</kbd> " pick · " })}
+            {(mode == QuizMode::TypeReading).then(|| view! { <kbd class="font-sans font-semibold">"Enter"</kbd> " check · " })}
+            <kbd class="font-sans font-semibold">"Enter"</kbd>
+            " next"
+        </p>
     }
 }
 
