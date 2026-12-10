@@ -4,6 +4,7 @@ use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use sabi_core::{DailyEntry, EntryDraft};
 
+use crate::components::dict_lookup::DictLookup;
 use crate::components::icon::{Icon, IconName};
 use crate::components::tag_picker::TagPicker;
 use crate::state::use_app_state;
@@ -175,6 +176,8 @@ pub fn EntryForm(
                         }
                     })}
             </div>
+
+            <DictLookup draft />
 
             <TextField
                 draft

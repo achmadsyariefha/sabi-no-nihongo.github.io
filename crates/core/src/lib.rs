@@ -6,11 +6,13 @@
 pub mod activity;
 pub mod calendar;
 pub mod date;
+pub mod dict;
 pub mod export;
 pub mod import;
 pub mod model;
 pub mod proverbs;
 pub mod review;
+pub mod romaji;
 pub mod srs;
 pub mod sync;
 pub mod settings;

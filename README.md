@@ -33,6 +33,20 @@ The site is served at <https://achmadsyariefha.github.io/sabi-no-nihongo.github.
 
 To try a subpath build locally: `trunk build --public-url /sabi-no-nihongo.github.io/` (in Git Bash, prefix with `MSYS_NO_PATHCONV=1`).
 
+## Dictionary
+
+The add/edit form has a **Look up a word** box. It searches an offline word list (about 22,700 common words from [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project)) by kanji, kana or English, and fills in the reading, romaji and translation. The list (`public/dict/*.tsv`, about 0.7 MB compressed) is downloaded the first time someone looks a word up, then kept for offline use.
+
+To update it to a newer JMdict, download `jmdict-eng-common-*.json.zip` from [jmdict-simplified releases](https://github.com/scriptin/jmdict-simplified/releases), unzip it, and run from the repo root:
+
+```bash
+cargo run --release -p sabi-dict-build -- path/to/jmdict-eng-common-<version>.json
+```
+
+It writes a new `public/dict/jmdict-eng-common-<date>.tsv`, removes the old one and updates the `sabi-dict` tag in `index.html`. Commit all three.
+
+JMdict is the property of the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance with the Group's [licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0). The word list in `public/dict` is under the same licence; the app credits it in the footer and under the lookup box.
+
 ## Sync server (optional)
 
 The app works fully offline. `crates/server` is an optional Axum + Postgres server that lets several devices share one journal: open **Backup & sync** (the ⤓ button), enter the server address, and sign in or create an account.
@@ -73,3 +87,4 @@ The API matches the old Express backend under `/api` (`/auth`, `/entries`, `/sta
 - `crates/core` — pure-Rust logic (dates, streaks, review, SM-2, import/export, sync rules); shared by the web app and the server
 - `crates/web` — Leptos UI, browser services (storage, clock, theme, sync)
 - `crates/server` — optional sync server (Axum, SQLx, Postgres)
+- `crates/dict-build` — turns a JMdict file into the app's offline word list (`public/dict`)

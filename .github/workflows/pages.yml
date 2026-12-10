@@ -35,7 +35,7 @@ jobs:
         run: cargo test -p sabi-core -p sabi-web
 
       - name: Clippy
-        run: cargo clippy -p sabi-core -p sabi-web --target wasm32-unknown-unknown -- -D warnings
+        run: cargo clippy -p sabi-core -p sabi-web --target wasm32-unknown-unknown -- -D warnings && cargo clippy -p sabi-dict-build -- -D warnings
 
       - name: Install Trunk
         run: |

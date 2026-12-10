@@ -2,9 +2,11 @@
 //
 // - Pages: network first, so a new deploy shows up right away; the cached
 //   app shell is used when offline (any route, since routing is client-side).
-// - Build files (hashed JS, WASM, CSS) and icons: cache first; they never
-//   change under the same name. Files no longer used by the latest page are
-//   removed after each successful page load.
+// - Build files (hashed JS, WASM, CSS), icons and the dictionary word list:
+//   cache first; they never change under the same name (the word list is
+//   named after its dictionary date). Files no longer used by the latest page
+//   are removed after each successful page load.
+// - The word list is only fetched when someone first looks a word up.
 // - Google Fonts: served from cache, refreshed in the background.
 //
 // Words are stored in localStorage, not here; this cache only holds the app.
@@ -84,12 +86,12 @@ async function staleWhileRevalidate(req) {
   return cached || fresh;
 }
 
-// Drops build files that the latest page no longer links to.
+// Drops build files and word lists that the latest page no longer links to.
 async function prune(cache, html) {
   for (const req of await cache.keys()) {
     const path = new URL(req.url).pathname;
     const name = path.slice(path.lastIndexOf("/") + 1);
-    if (/\.(js|wasm|css)$/.test(name) && name !== "sw.js" && !html.includes(name)) {
+    if (/\.(js|wasm|css|tsv)$/.test(name) && name !== "sw.js" && !html.includes(name)) {
       await cache.delete(req);
     }
   }

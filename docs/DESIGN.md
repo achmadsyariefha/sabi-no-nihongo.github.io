@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app, and vice versa |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition (SM-2 comes in Phase 4).
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6.
 
 ### 1.1 Decisions
 
@@ -99,7 +99,7 @@ sabi-no-nihongo.github.io/
 ├── index.html                 # Trunk entry: fonts, tailwind link, wasm
 ├── tailwind.config.js         # copied from reference, content = ["crates/web/src/**/*.rs"]
 ├── style/input.css            # @tailwind base/components/utilities + custom
-├── public/                    # favicon, 404.html is generated in CI
+├── public/                    # icons, manifest, sw.js, dict/ word list; 404.html is generated in CI
 ├── .github/workflows/pages.yml
 └── crates/
     ├── core/                  # sabi-core: no web deps
@@ -113,7 +113,10 @@ sabi-no-nihongo.github.io/
     │       ├── srs.rs         # SM-2 scheduler (Phase 4, port of backend utils/srs.ts)
     │       ├── import.rs      # normalize_imported_entries → (Vec<Entry>, skipped)
     │       ├── export.rs      # to_json, to_csv, to_anki_tsv
+    │       ├── dict.rs        # offline word list: parse + search (Phase 6)
+    │       ├── romaji.rs      # kana → Hepburn romaji (Phase 6)
     │       └── proverbs.rs    # DAILY_PROVERBS (no sample entries)
+    ├── dict-build/            # builds public/dict from jmdict-simplified (Phase 6)
     └── web/                   # sabi-web: Leptos app
         └── src/
             ├── main.rs        # mount_to_body(App)
@@ -336,6 +339,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **3 — Review & backup** | Flashcards with daily autosave/reset, Backup modal (JSON/CSV/Anki, import, reset) |
 | **4 — Spaced repetition & polish** | `core::srs` (SM-2) with a per-card schedule in `sabi.srs.v1` and a "Due today" review mode; confetti, keyboard shortcuts, PWA manifest + service worker for offline install |
 | **5 — Optional sync** | `crates/server` (Axum + SQLx + Postgres) reusing `core`, porting the Express routes; web app gains an optional "sign in to sync" (see §12) |
+| **6 — Dictionary lookup** | Offline JMdict word list built by `crates/dict-build`; `core::dict` search (kanji, kana, English) and `core::romaji`; "Look up a word" in the entry form fills reading, romaji and translation (see §13) |
 
 ---
 
@@ -386,6 +390,23 @@ crates/server/
 
 CI: `cargo test --workspace` with a Postgres service container; deploy the server separately from GitHub Pages.
 
-## 13. Open questions
+## 13. Dictionary lookup (Phase 6)
+
+Lets you find a word and its meaning without leaving the app, and fills in the form for you. Works offline, needs no server.
+
+| Concern | Choice |
+|---|---|
+| Data | **JMdict**, English, common words only (~22,700), from [jmdict-simplified](https://github.com/scriptin/jmdict-simplified). The full dictionary (~210,000 words) was left out: several MB for words a journal rarely needs |
+| Licence | EDRDG licence (CC BY-SA 4.0). Credited in the footer, under the lookup box, in `README.md` and in the word list's header |
+| Format | One word per line, tab-separated: spellings, readings, part-of-speech codes (`uk` = usually kana), senses (`;` between glosses, `\|` between senses). First line `# sabi-dict 1`. Up to 5 senses × 5 glosses; search-only, irregular and outdated spellings dropped. ~1.8 MB, ~0.7 MB gzipped |
+| Build | `crates/dict-build` (native) converts the JSON, checks the file reads back, writes `public/dict/jmdict-eng-common-<date>.tsv`, removes older lists and updates `<meta name="sabi-dict">` in `index.html`. The output is committed, so builds and CI never download anything |
+| Loading | `web::services::dictionary` fetches the file named by the meta tag the first time the lookup box is focused, parses it once (`core::dict::Dictionary`) and keeps it for the session. The service worker caches it like other build files; the dated name means a new list is fetched after an update, and the old one is pruned |
+| Search | `core::dict`. Japanese: katakana and hiragana are treated alike; exact matches first (spelling as typed, then main forms), then words starting with the query, shortest first. Latin text searches English glosses (notes in parentheses ignored, leading "to" optional): whole-gloss matches, then gloss starts, then whole-word matches. JMdict has no frequency data, so ties go to earlier senses and glosses, native words over katakana loanwords, then words with more senses |
+| Filling the form | **Use** (or Enter for the top result) sets reading, romaji (`core::romaji`, Hepburn without macrons: `とうきょう` → `toukyou`, `n'` before vowels) and translation (the first sense). The Japanese field keeps what was typed if it is one of the word's spellings, otherwise becomes the headword. Notes, tags and examples are untouched |
+| Not covered | Inflected forms (食べた → 食べる), kanji details (KANJIDIC), example sentences, romaji input |
+
+---
+
+## 14. Open questions
 
 None blocking. Decisions are recorded in §1.1.
