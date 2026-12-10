@@ -1,9 +1,13 @@
-//! Kana to romaji (Hepburn, without macrons).
+//! Kana to romaji (Hepburn, without macrons), and typed romaji back to kana.
 //!
 //! Long vowels stay as written (`とうきょう` → `toukyou`), which is how most
 //! learners type them. `ん` before a vowel or `y` becomes `n'` so the result
 //! reads back unambiguously (`きんえん` → `kin'en`). Anything that is not kana
 //! is copied through unchanged.
+//!
+//! [`from_romaji`] reads what people type into a search box: Hepburn or
+//! kunrei (`shi`/`si`, `tsu`/`tu`), `nn` or `n'` for `ん`, doubled consonants
+//! for `っ`, `-` for `ー`, and macrons (`ō` → `おう`).
 
 /// Romaji for a kana string. Katakana is treated like hiragana.
 pub fn to_romaji(kana: &str) -> String {
@@ -220,6 +224,143 @@ fn single(c: char) -> Option<&'static str> {
     })
 }
 
+/// Hiragana for typed romaji, or `None` if any part of it isn't romaji
+/// (so English words like `eat` are not mistaken for Japanese).
+pub fn from_romaji(input: &str) -> Option<String> {
+    let mut text = String::with_capacity(input.len());
+    for c in input.trim().chars().flat_map(char::to_lowercase) {
+        match c {
+            // Macrons and circumflexes mark long vowels.
+            'ā' | 'â' => text.push_str("aa"),
+            'ī' | 'î' => text.push_str("ii"),
+            'ū' | 'û' => text.push_str("uu"),
+            'ē' | 'ê' => text.push_str("ee"),
+            'ō' | 'ô' => text.push_str("ou"),
+            _ => text.push(c),
+        }
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() || !chars.iter().all(|c| c.is_ascii_lowercase() || matches!(c, '\'' | '-')) {
+        return None;
+    }
+    let vowel = |c: Option<&char>| c.is_some_and(|c| "aiueo".contains(*c));
+    let mut out = String::with_capacity(chars.len() * 3);
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1);
+        match c {
+            '-' => {
+                out.push('ー');
+                i += 1;
+                continue;
+            }
+            // n' and nn are ん; so is n before a consonant or at the end.
+            'n' if next == Some(&'\'') => {
+                out.push('ん');
+                i += 2;
+                continue;
+            }
+            // "kinnen" is きんねん and "konnyaku" こんにゃく (Hepburn); a
+            // doubled n before a consonant or at the end is one ん ("honn").
+            'n' if next == Some(&'n') => {
+                out.push('ん');
+                let before_kana = vowel(chars.get(i + 2)) || chars.get(i + 2) == Some(&'y');
+                i += if before_kana { 1 } else { 2 };
+                continue;
+            }
+            'n' if !vowel(next) && next != Some(&'y') => {
+                out.push('ん');
+                i += 1;
+                continue;
+            }
+            '\'' => return None,
+            // A doubled consonant (or "tch") is a small っ.
+            _ if c != 'n' && !vowel(Some(&c)) && (next == Some(&c) || (c == 't' && next == Some(&'c'))) => {
+                out.push('っ');
+                i += 1;
+                continue;
+            }
+            _ => {}
+        }
+        let (kana, used) = (1..=3)
+            .rev()
+            .filter(|&n| i + n <= chars.len())
+            .find_map(|n| ROMAJI.iter().find(|(r, _)| r.len() == n && r.chars().eq(chars[i..i + n].iter().copied())))
+            .map(|(r, k)| (*k, r.len()))?;
+        out.push_str(kana);
+        i += used;
+    }
+    Some(out)
+}
+
+/// Romaji spellings and their kana, for [`from_romaji`].
+const ROMAJI: &[(&str, &str)] = &[
+    ("a", "あ"), ("i", "い"), ("u", "う"), ("e", "え"), ("o", "お"),
+    ("ka", "か"), ("ki", "き"), ("ku", "く"), ("ke", "け"), ("ko", "こ"),
+    ("kya", "きゃ"), ("kyu", "きゅ"), ("kyo", "きょ"),
+    ("ga", "が"), ("gi", "ぎ"), ("gu", "ぐ"), ("ge", "げ"), ("go", "ご"),
+    ("gya", "ぎゃ"), ("gyu", "ぎゅ"), ("gyo", "ぎょ"),
+    ("sa", "さ"), ("shi", "し"), ("si", "し"), ("su", "す"), ("se", "せ"), ("so", "そ"),
+    ("sha", "しゃ"), ("shu", "しゅ"), ("sho", "しょ"), ("she", "しぇ"),
+    ("sya", "しゃ"), ("syu", "しゅ"), ("syo", "しょ"),
+    ("za", "ざ"), ("ji", "じ"), ("zi", "じ"), ("zu", "ず"), ("ze", "ぜ"), ("zo", "ぞ"),
+    ("ja", "じゃ"), ("ju", "じゅ"), ("jo", "じょ"), ("je", "じぇ"),
+    ("jya", "じゃ"), ("jyu", "じゅ"), ("jyo", "じょ"), ("zya", "じゃ"), ("zyu", "じゅ"), ("zyo", "じょ"),
+    ("ta", "た"), ("chi", "ち"), ("ti", "ち"), ("tsu", "つ"), ("tu", "つ"), ("te", "て"), ("to", "と"),
+    ("cha", "ちゃ"), ("chu", "ちゅ"), ("cho", "ちょ"), ("che", "ちぇ"),
+    ("tya", "ちゃ"), ("tyu", "ちゅ"), ("tyo", "ちょ"),
+    ("da", "だ"), ("di", "ぢ"), ("du", "づ"), ("de", "で"), ("do", "ど"),
+    ("na", "な"), ("ni", "に"), ("nu", "ぬ"), ("ne", "ね"), ("no", "の"),
+    ("nya", "にゃ"), ("nyu", "にゅ"), ("nyo", "にょ"),
+    ("ha", "は"), ("hi", "ひ"), ("fu", "ふ"), ("hu", "ふ"), ("he", "へ"), ("ho", "ほ"),
+    ("hya", "ひゃ"), ("hyu", "ひゅ"), ("hyo", "ひょ"),
+    ("fa", "ふぁ"), ("fi", "ふぃ"), ("fe", "ふぇ"), ("fo", "ふぉ"),
+    ("ba", "ば"), ("bi", "び"), ("bu", "ぶ"), ("be", "べ"), ("bo", "ぼ"),
+    ("bya", "びゃ"), ("byu", "びゅ"), ("byo", "びょ"),
+    ("pa", "ぱ"), ("pi", "ぴ"), ("pu", "ぷ"), ("pe", "ぺ"), ("po", "ぽ"),
+    ("pya", "ぴゃ"), ("pyu", "ぴゅ"), ("pyo", "ぴょ"),
+    ("ma", "ま"), ("mi", "み"), ("mu", "む"), ("me", "め"), ("mo", "も"),
+    ("mya", "みゃ"), ("myu", "みゅ"), ("myo", "みょ"),
+    ("ya", "や"), ("yu", "ゆ"), ("yo", "よ"),
+    ("ra", "ら"), ("ri", "り"), ("ru", "る"), ("re", "れ"), ("ro", "ろ"),
+    ("rya", "りゃ"), ("ryu", "りゅ"), ("ryo", "りょ"),
+    ("wa", "わ"), ("wo", "を"),
+    ("va", "ゔぁ"), ("vi", "ゔぃ"), ("vu", "ゔ"), ("ve", "ゔぇ"), ("vo", "ゔぉ"),
+];
+
+/// Writes each long mark `ー` as the vowel before it (`こーひー` → `こおひい`),
+/// so `koohii` and `コーヒー` meet in search. Other text is kept.
+pub fn fold_long_vowels(hiragana: &str) -> String {
+    let mut out = String::with_capacity(hiragana.len());
+    let mut last_vowel = None;
+    for c in hiragana.chars() {
+        if c == 'ー' {
+            if let Some(v) = last_vowel {
+                out.push(v);
+                continue;
+            }
+        } else {
+            last_vowel = vowel_kana(c);
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The plain vowel a kana ends in: か → あ, しゃ's ゃ → あ.
+fn vowel_kana(c: char) -> Option<char> {
+    let romaji = to_romaji(&c.to_string());
+    match romaji.chars().last()? {
+        'a' => Some('あ'),
+        'i' => Some('い'),
+        'u' => Some('う'),
+        'e' => Some('え'),
+        'o' => Some('お'),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,5 +414,58 @@ mod tests {
     fn hiragana_conversion() {
         assert_eq!(to_hiragana("カタカナ abc"), "かたかな abc");
         assert_eq!(to_hiragana("ヴ"), "ゔ");
+    }
+
+    #[test]
+    fn reads_typed_romaji() {
+        for (typed, kana) in [
+            ("taberu", "たべる"),
+            ("Taberu ", "たべる"),
+            ("toukyou", "とうきょう"),
+            ("tōkyō", "とうきょう"),
+            ("tôkyô", "とうきょう"),
+            ("shinbun", "しんぶん"),
+            ("sinbun", "しんぶん"),
+            ("kon'ya", "こんや"),
+            ("konnyaku", "こんにゃく"),
+            ("onna", "おんな"),
+            ("kinnen", "きんねん"),
+            ("kin'en", "きんえん"),
+            ("hon", "ほん"),
+            ("honn", "ほん"),
+            ("kitte", "きって"),
+            ("matcha", "まっちゃ"),
+            ("chotto", "ちょっと"),
+            ("tsuzuku", "つずく"),
+            ("tuduku", "つづく"),
+            ("jugyou", "じゅぎょう"),
+            ("ko-hi-", "こーひー"),
+            ("fairu", "ふぁいる"),
+        ] {
+            assert_eq!(from_romaji(typed).as_deref(), Some(kana), "{typed}");
+        }
+    }
+
+    #[test]
+    fn english_and_odd_text_is_not_romaji() {
+        for typed in ["eat", "cat", "x", "to eat", "", "brr", "q", "1ban", "'a"] {
+            assert_eq!(from_romaji(typed), None, "{typed}");
+        }
+    }
+
+    #[test]
+    fn romaji_round_trips() {
+        for kana in ["こもれび", "しゃしん", "きんえん", "こんや", "いっしょ", "まっちゃ", "ふじさん", "じゅぎょう"] {
+            assert_eq!(from_romaji(&to_romaji(kana)).as_deref(), Some(kana), "{kana}");
+        }
+    }
+
+    #[test]
+    fn long_marks_fold_into_vowels() {
+        assert_eq!(fold_long_vowels("こーひー"), "こおひい");
+        assert_eq!(fold_long_vowels("ぱーてぃー"), "ぱあてぃい");
+        assert_eq!(fold_long_vowels("しゃー"), "しゃあ");
+        assert_eq!(fold_long_vowels("ー"), "ー");
+        assert_eq!(fold_long_vowels("たべる"), "たべる");
     }
 }

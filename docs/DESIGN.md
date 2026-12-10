@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app, and vice versa |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8.
 
 ### 1.1 Decisions
 
@@ -114,9 +114,11 @@ sabi-no-nihongo.github.io/
     │       ├── import.rs      # normalize_imported_entries → (Vec<Entry>, skipped)
     │       ├── export.rs      # to_json, to_csv, to_anki_tsv
     │       ├── dict.rs        # offline word list: parse + search (Phase 6)
-    │       ├── romaji.rs      # kana → Hepburn romaji (Phase 6)
+    │       ├── deinflect.rs   # 食べなかった → 食べる (Phase 8)
+    │       ├── kanji.rs       # kanji list: strokes, grade, readings (Phase 8)
+    │       ├── romaji.rs      # kana ↔ Hepburn romaji (Phase 6, 8)
     │       └── proverbs.rs    # DAILY_PROVERBS (no sample entries)
-    ├── dict-build/            # builds public/dict from jmdict-simplified (Phase 6)
+    ├── dict-build/            # builds public/dict from jmdict-simplified (Phase 6, 8)
     └── web/                   # sabi-web: Leptos app
         └── src/
             ├── main.rs        # mount_to_body(App)
@@ -341,6 +343,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **5 — Optional sync** | `crates/server` (Axum + SQLx + Postgres) reusing `core`, porting the Express routes; web app gains an optional "sign in to sync" (see §12) |
 | **6 — Dictionary lookup** | Offline JMdict word list built by `crates/dict-build`; `core::dict` search (kanji, kana, English) and `core::romaji`; "Look up a word" in the entry form fills reading, romaji and translation (see §13) |
 | **7 — Account controls** | Change password, sign out on every device, and delete the account with all its server data, from **Backup & sync → Account settings** (see §14) |
+| **8 — Smarter dictionary** | Lookup finds inflected forms (`core::deinflect`), reads romaji, and shows kanji details from KANJIDIC (`core::kanji`) (see §15) |
 
 ---
 
@@ -404,7 +407,7 @@ Lets you find a word and its meaning without leaving the app, and fills in the f
 | Loading | `web::services::dictionary` fetches the file named by the meta tag the first time the lookup box is focused, parses it once (`core::dict::Dictionary`) and keeps it for the session. The service worker caches it like other build files; the dated name means a new list is fetched after an update, and the old one is pruned |
 | Search | `core::dict`. Japanese: katakana and hiragana are treated alike; exact matches first (spelling as typed, then main forms), then words starting with the query, shortest first. Latin text searches English glosses (notes in parentheses ignored, leading "to" optional): whole-gloss matches, then gloss starts, then whole-word matches. JMdict has no frequency data, so ties go to earlier senses and glosses, native words over katakana loanwords, then words with more senses |
 | Filling the form | **Use** (or Enter for the top result) sets reading, romaji (`core::romaji`, Hepburn without macrons: `とうきょう` → `toukyou`, `n'` before vowels) and translation (the first sense). The Japanese field keeps what was typed if it is one of the word's spellings, otherwise becomes the headword. Notes, tags and examples are untouched |
-| Not covered | Inflected forms (食べた → 食べる), kanji details (KANJIDIC), example sentences, romaji input |
+| Not covered | Example sentences. Inflected forms, romaji input and kanji details came in Phase 8 (§15) |
 
 ---
 
@@ -422,6 +425,20 @@ Signed in, **Backup & sync → Account settings** offers three controls. Each on
 
 **Errors.** A wrong confirming password answers **403**, not 401, so the app can tell it from an ended session. When a sync gets 401 the app signs out on that device and says why; a sync that was already running when this device changed its password is retried with the new token instead.
 
-## 15. Open questions
+## 15. Smarter dictionary (Phase 8)
+
+Phase 6's lookup needed the dictionary form, typed in Japanese or English. Phase 8 removes both limits and adds kanji details. Everything stays offline.
+
+| Concern | Choice |
+|---|---|
+| Inflected forms | `core::deinflect` undoes endings one rule at a time, Yomichan-style: `食べなかった` → (`かった` → `い`) `食べない` → (`ない` → `る`) `食べる`. Each rule says what kind of word it applies to and produces (ichidan, godan, 来る, する, i-adjective, ます form, て form, past, noun), so `ない` → `る` only applies to an adjective-like form. ~200 rules (godan rows are generated): polite, negative, past, て, ている, てしまう, たい, passive/potential, causative, imperative, volitional, ば, たら, たり, ず, すぎる, adjective forms, する nouns (`勉強した` → `勉強`), and the copula (`静かな` → `静か`). Up to 6 steps. Candidates count only if they are real words whose part of speech fits |
+| Romaji | `core::romaji::from_romaji` reads Hepburn and kunrei (`shi`/`si`, `tsu`/`tu`), `nn` / `n'`, doubled consonants, `-` for `ー`, and macrons or circumflexes. Text that isn't entirely romaji (like `eat`) is left to English search |
+| Matching | Keys are stored as `dict::search_key`: hiragana, `ー` written as the vowel before it (`コーヒー` = `こおひい` = `koohii`), and ぢ/づ as じ/ず |
+| Ranking | Japanese: the query as a word, then dictionary forms of it as an inflected word (fewest steps first), then words starting with it. Latin text: whole English meanings, then the romaji word, then its inflections, then partial English matches, then romaji prefixes, so `go` stays 行く, not 五 |
+| Kanji details | KANJIDIC2 (English) via jmdict-simplified. `crates/dict-build` keeps the kanji used by the word list plus every school kanji (~3,300), with strokes, grade, newspaper frequency rank, up to 6 on and kun readings and 6 meanings, in `public/dict/kanjidic2-en-<date>.tsv` (`# sabi-kanji 1`, ~215 KB, ~80 KB gzipped), named by `<meta name="sabi-kanji">`. Loaded together with the word list; if it fails, lookup still works without kanji |
+| UI | A result found through an inflection says so (`from 食べなかった: negative → past`); a romaji query shows how it was read (`Reading "taberu" as たべる`). Each result has buttons for its kanji; one opens strokes, grade, frequency, meanings and readings, with okurigana dimmed. **Use** still fills in the dictionary form |
+| Licence | KANJIDIC is EDRDG's too (CC BY-SA 4.0), credited next to JMdict in the footer, under the lookup box, in `README.md` and in the list's header |
+
+## 16. Open questions
 
 None blocking. Decisions are recorded in §1.1.

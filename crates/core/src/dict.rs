@@ -12,7 +12,8 @@
 //! A `uk` code means the word is usually written in kana. Lines starting with
 //! `#` are comments; the first one names the format version.
 
-use crate::romaji::to_hiragana;
+use crate::deinflect::{deinflect, kinds_of};
+use crate::romaji::{fold_long_vowels, from_romaji, to_hiragana};
 
 /// First line of every word list this module can read.
 pub const HEADER: &str = "# sabi-dict 1";
@@ -134,6 +135,33 @@ fn pos_label(code: &str) -> Option<&'static str> {
     })
 }
 
+/// A search result: the word, and how the query led to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit<'a> {
+    pub word: &'a Word,
+    /// Inflections undone to reach the word, from its dictionary form
+    /// outward (`食べなかった` → `["negative", "past"]`). Empty if the query
+    /// matched the word as it is.
+    pub inflection: Vec<&'static str>,
+    /// Found by reading the query as romaji (`taberu` → `たべる`).
+    pub from_romaji: bool,
+}
+
+/// What a query matched before it is turned into [`Hit`]s.
+struct Found {
+    rank: Rank,
+    word: u32,
+    inflection: Vec<&'static str>,
+    from_romaji: bool,
+}
+
+/// The form keys are stored and looked up in: hiragana, long marks written
+/// as vowels (`コーヒー` → `こおひい`), and ぢ/づ as じ/ず, so romaji and
+/// careless spelling still meet the word.
+pub fn search_key(text: &str) -> String {
+    fold_long_vowels(&to_hiragana(text)).replace('ぢ', "じ").replace('づ', "ず")
+}
+
 #[derive(Debug, Default)]
 pub struct Dictionary {
     words: Vec<Word>,
@@ -184,7 +212,7 @@ impl Dictionary {
             let mut seen: Vec<String> = Vec::new();
             let forms = w.written.iter().enumerate().chain(w.readings.iter().enumerate());
             for (pos, form) in forms {
-                let text = to_hiragana(form);
+                let text = search_key(form);
                 if !seen.contains(&text) {
                     keys.push(Key { text: text.clone(), word: i, primary: pos == 0 });
                     seen.push(text);
@@ -209,57 +237,119 @@ impl Dictionary {
         self.words.is_empty()
     }
 
-    /// Words matching `query`, best first.
+    /// Every word, in file order.
+    pub fn words(&self) -> &[Word] {
+        &self.words
+    }
+
+    /// Words matching `query`, best first. See [`Dictionary::lookup`].
+    pub fn search(&self, query: &str, limit: usize) -> Vec<&Word> {
+        self.lookup(query, limit).into_iter().map(|h| h.word).collect()
+    }
+
+    /// Words matching `query`, best first, with how each was found.
     ///
     /// Japanese (kanji or kana, katakana and hiragana alike) matches written
-    /// forms and readings: exact matches first, then words starting with the
-    /// query. Latin text searches the English meanings.
-    pub fn search(&self, query: &str, limit: usize) -> Vec<&Word> {
+    /// forms and readings: exact matches first, then the dictionary forms of
+    /// an inflected word (`食べた` → `食べる`), then words starting with the
+    /// query. Latin text searches the English meanings and, if it reads as
+    /// romaji, the Japanese too: whole English meanings first, then the
+    /// romaji word, then partial English matches.
+    pub fn lookup(&self, query: &str, limit: usize) -> Vec<Hit<'_>> {
         let query = query.trim();
         if query.is_empty() || limit == 0 {
             return Vec::new();
         }
-        let ranked = if query.is_ascii() { self.search_english(query) } else { self.search_japanese(query) };
+        let mut found = Vec::new();
+        // Latin letters (with macrons for romaji), no kana or kanji.
+        if query.chars().all(|c| (c as u32) < 0x3000) {
+            // English first: "go" is 行く before 碁. Group: whole English
+            // meaning 0, romaji exact 1, romaji inflected 2, partial English 3,
+            // romaji prefix 4.
+            for mut f in self.search_english(query) {
+                f.rank.0[0] = if f.rank.0[0] == 0 { 0 } else { 3 };
+                found.push(f);
+            }
+            if let Some(kana) = from_romaji(query) {
+                for mut f in self.search_japanese(&kana) {
+                    f.rank.0[0] = [1, 2, 4][f.rank.0[0] as usize];
+                    f.from_romaji = true;
+                    found.push(f);
+                }
+            }
+        } else {
+            found = self.search_japanese(query);
+        }
+        found.sort_by_key(|f| f.rank);
+
         let mut seen = Vec::new();
         let mut out = Vec::new();
-        for (_, word) in ranked {
-            if !seen.contains(&word) {
-                seen.push(word);
-                out.push(&self.words[word as usize]);
-                if out.len() == limit {
-                    break;
-                }
+        for f in found {
+            if seen.contains(&f.word) {
+                continue;
+            }
+            seen.push(f.word);
+            out.push(Hit { word: &self.words[f.word as usize], inflection: f.inflection, from_romaji: f.from_romaji });
+            if out.len() == limit {
+                break;
             }
         }
         out
     }
 
-    fn search_japanese(&self, query: &str) -> Vec<(Rank, u32)> {
-        let q = to_hiragana(query);
-        let start = self.keys.partition_point(|k| k.text.as_str() < q.as_str());
+    /// Tier 0: the query is a form of the word. Tier 1: an inflected form of
+    /// it. Tier 2: the word starts with the query.
+    fn search_japanese(&self, query: &str) -> Vec<Found> {
+        let q = search_key(query);
+        let as_typed = |word: &Word, typed: &str| word.written.iter().chain(&word.readings).any(|f| f == typed);
         let mut hits = Vec::new();
+
+        let start = self.keys.partition_point(|k| k.text.as_str() < q.as_str());
         // Enough prefix matches to rank; the list is sorted, so stop early.
         for key in self.keys[start..].iter().take_while(|k| k.text.starts_with(&q)).take(400) {
             let word = &self.words[key.word as usize];
             let exact = key.text == q;
             // みず should find 水 before the loanword ミズ: prefer forms
             // spelled exactly as typed.
-            let as_typed = word.written.iter().chain(&word.readings).any(|f| f == query);
             let rank = [
-                u8::from(!exact),
-                u8::from(!(exact && as_typed)),
+                if exact { 0 } else { 2 },
+                u8::from(!(exact && as_typed(word, query))),
                 u8::from(!key.primary),
                 small(key.text.chars().count()),
                 0,
                 0,
             ];
-            hits.push(((rank, key.word), key.word));
+            hits.push(Found { rank: (rank, key.word), word: key.word, inflection: Vec::new(), from_romaji: false });
         }
-        hits.sort();
+
+        for cand in deinflect(&to_hiragana(query)) {
+            let text = search_key(&cand.text);
+            let start = self.keys.partition_point(|k| k.text.as_str() < text.as_str());
+            for key in self.keys[start..].iter().take_while(|k| k.text == text) {
+                let word = &self.words[key.word as usize];
+                if kinds_of(&word.pos) & cand.kinds == 0 {
+                    continue;
+                }
+                let rank = [
+                    1,
+                    u8::from(!as_typed(word, &cand.text)),
+                    u8::from(!key.primary),
+                    small(cand.reasons.len()),
+                    small(key.text.chars().count()),
+                    0,
+                ];
+                hits.push(Found {
+                    rank: (rank, key.word),
+                    word: key.word,
+                    inflection: cand.reasons.clone(),
+                    from_romaji: false,
+                });
+            }
+        }
         hits
     }
 
-    fn search_english(&self, query: &str) -> Vec<(Rank, u32)> {
+    fn search_english(&self, query: &str) -> Vec<Found> {
         let q = english_words(query);
         let q: &[String] = match q.first().map(String::as_str) {
             // "to eat" finds "to eat", and so does "eat".
@@ -298,12 +388,12 @@ impl Dictionary {
                 u8::MAX - small(word.senses.len()),
                 small(sense_size),
             ];
-            hits.push(((rank, g.word), g.word));
+            hits.push(Found { rank: (rank, g.word), word: g.word, inflection: Vec::new(), from_romaji: false });
         }
-        hits.sort();
         hits
     }
 }
+
 
 /// Sort key for search hits: lower is better; the word index breaks ties.
 type Rank = ([u8; 6], u32);
@@ -445,6 +535,60 @@ mod tests {
         assert!(heads(d.search("to eat", 8)).contains(&"食べる"));
         let suru = d.search("する", 1)[0];
         assert_eq!(suru.headword(), "する", "usually written in kana");
+    }
+
+    /// The top hit's headword and inflection for a query.
+    fn top(d: &Dictionary, query: &str) -> (String, Vec<&'static str>, bool) {
+        let hit = d.lookup(query, 1).into_iter().next().unwrap_or_else(|| panic!("no hit for {query}"));
+        (hit.word.headword().to_owned(), hit.inflection, hit.from_romaji)
+    }
+
+    #[test]
+    fn shipped_word_list_finds_inflected_words() {
+        let d = shipped();
+        for (query, head, reasons) in [
+            ("食べた", "食べる", vec!["past"]),
+            ("たべなかった", "食べる", vec!["negative", "past"]),
+            ("食べています", "食べる", vec!["te-form", "ongoing (ている)", "polite"]),
+            ("書けない", "書く", vec!["potential", "negative"]),
+            ("飲みました", "飲む", vec!["polite", "past"]),
+            ("行った", "行く", vec!["past"]),
+            ("来た", "来る", vec!["past"]),
+            ("しました", "する", vec!["polite", "past"]),
+            ("勉強した", "勉強", vec!["past"]),
+            ("高かった", "高い", vec!["past"]),
+            ("おいしくない", "おいしい", vec!["negative"]),
+            ("静かな", "静か", vec!["before a noun"]),
+        ] {
+            let (h, r, _) = top(&d, query);
+            assert_eq!((h.as_str(), r), (head, reasons), "{query}");
+        }
+    }
+
+    #[test]
+    fn exact_words_beat_inflected_readings() {
+        let d = shipped();
+        // きた is 北 (north) as typed, and also the past of 来る.
+        let heads: Vec<String> = d.lookup("きた", 8).iter().map(|h| h.word.headword().to_owned()).collect();
+        assert_eq!(heads[0], "北");
+        assert!(heads.iter().any(|h| h == "来る"), "{heads:?}");
+    }
+
+    #[test]
+    fn shipped_word_list_reads_romaji() {
+        let d = shipped();
+        assert_eq!(top(&d, "taberu"), ("食べる".to_owned(), vec![], true));
+        assert_eq!(top(&d, "tabeta"), ("食べる".to_owned(), vec!["past"], true));
+        assert_eq!(top(&d, "neko").0, "猫");
+        assert_eq!(top(&d, "koohii").0, "コーヒー");
+        assert_eq!(top(&d, "tōkyō").0, "東京");
+        assert_eq!(top(&d, "tsuzuku").0, "続く", "ず and づ meet");
+        // English still comes first when the query is a whole English word:
+        // "go" is 行く or 参る, not 碁 or 五 read as romaji.
+        let go = d.lookup("go", 3);
+        assert!(go.iter().all(|h| !h.from_romaji), "{go:?}");
+        assert!(go.iter().any(|h| h.word.headword() == "行く"));
+        assert_eq!(top(&d, "cat").0, "猫");
     }
 
     #[test]
