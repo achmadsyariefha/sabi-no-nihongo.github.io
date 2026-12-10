@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app, and vice versa |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9.
 
 ### 1.1 Decisions
 
@@ -111,6 +111,8 @@ sabi-no-nihongo.github.io/
     │       ├── tags.rs        # presets, normalize ("#foo" → "foo"), Idiom migration
     │       ├── review.rs      # daily flashcard session (known / need review)
     │       ├── srs.rs         # SM-2 scheduler (Phase 4, port of backend utils/srs.ts)
+    │       ├── quiz.rs        # type-the-reading and multiple-choice checks (Phase 9)
+    │       ├── history.rs     # every review answer + ReviewStats (Phase 9)
     │       ├── import.rs      # normalize_imported_entries → (Vec<Entry>, skipped)
     │       ├── export.rs      # to_json, to_csv, to_anki_tsv
     │       ├── dict.rs        # offline word list: parse + search (Phase 6)
@@ -137,6 +139,7 @@ sabi-no-nihongo.github.io/
             └── components/
                 ├── navbar.rs  entry_card.rs  entry_form.rs  tag_picker.rs
                 ├── heatmap.rs calendar_grid.rs flashcard.rs
+                ├── quiz_card.rs  review_stats.rs   (Phase 9)
                 ├── backup_modal.rs  modal.rs  icon.rs
 ```
 
@@ -344,6 +347,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **6 — Dictionary lookup** | Offline JMdict word list built by `crates/dict-build`; `core::dict` search (kanji, kana, English) and `core::romaji`; "Look up a word" in the entry form fills reading, romaji and translation (see §13) |
 | **7 — Account controls** | Change password, sign out on every device, and delete the account with all its server data, from **Backup & sync → Account settings** (see §14) |
 | **8 — Smarter dictionary** | Lookup finds inflected forms (`core::deinflect`), reads romaji, and shows kanji details from KANJIDIC (`core::kanji`) (see §15) |
+| **9 — Learning extras** | Review can ask by typing the reading or picking the meaning (`core::quiz`); every answer is kept (`core::history`) for a "Your progress" panel: accuracy, review streak, two-week chart, schedule stages, words missed most (see §16) |
 
 ---
 
@@ -439,6 +443,19 @@ Phase 6's lookup needed the dictionary form, typed in Japanese or English. Phase
 | UI | A result found through an inflection says so (`from 食べなかった: negative → past`); a romaji query shows how it was read (`Reading "taberu" as たべる`). Each result has buttons for its kanji; one opens strokes, grade, frequency, meanings and readings, with okurigana dimmed. **Use** still fills in the dictionary form |
 | Licence | KANJIDIC is EDRDG's too (CC BY-SA 4.0), credited next to JMdict in the footer, under the lookup box, in `README.md` and in the list's header |
 
-## 16. Open questions
+## 16. Learning extras (Phase 9)
+
+Flashcards rely on the learner being honest about "I remembered". Phase 9 adds two modes the app grades, and shows how reviewing is going. All on the device; no server changes.
+
+| Concern | Choice |
+|---|---|
+| Modes | **Ask by**: Flashcards (as before), **Type reading**, **Pick meaning**. The choice is saved in `ReviewSession.mode` (serde default, so old sessions load as flashcards) and kept across days like the filter. Works with All, Favorites and Due: a right answer counts as "I remembered" / SM-2 pass, a wrong one as "Need review" / fail |
+| Type the reading | The card shows the word only. `quiz::check_reading` accepts kana or romaji (`from_romaji`), any of several readings saved as `きれい、キレイ` or `きょう / こんにち`, katakana = hiragana, `ー` = the vowel, and either spelling of a long o/e (`ō` = おう or おお). "Don't know" counts as wrong. A word saved without a reading can still be asked if it is written in kana |
+| Pick the meaning | The card shows the word and reading; `quiz::meaning_choices` picks up to 3 other meanings from the learner's own words (distinct, case-insensitive) and puts the right one at a random place. Keys 1–4 pick, Enter moves on |
+| Fallback | A card that can't be asked that way (no reading for kanji; fewer than 2 words with meanings) is shown as a normal flashcard with a note saying why |
+| History | Each answer is a `ReviewEvent { at, id, correct, mode }` in `sabi.reviewHistory.v1`, newest last, capped at 5,000. Kept on this device only: not synced and not in backups (the SM-2 schedule, which is synced, is what decides what's due). "Delete all data" clears it |
+| Stats | `history::ReviewStats::compute`: right answers over 7 and 30 days, answers in 30 days, review streak and best (from the review log, so days before Phase 9 count; a streak stays alive until the end of the day after the last review), answers per day for 14 days (right vs missed), words by schedule stage (not started, learning, learned = gap of 21+ days) and the 5 words missed most in 30 days. Shown under the card as **Your progress** |
+
+## 17. Open questions
 
 None blocking. Decisions are recorded in §1.1.

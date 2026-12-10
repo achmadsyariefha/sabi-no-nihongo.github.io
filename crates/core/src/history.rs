@@ -1,0 +1,284 @@
+//! Every answer given on the Review page, and the stats built from it:
+//! accuracy over time, review streaks, the words missed most, and how far
+//! along the spaced-repetition schedule the words are.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::DateKey;
+use crate::activity::DayCounts;
+use crate::model::DailyEntry;
+use crate::quiz::QuizMode;
+use crate::srs::Schedule;
+
+/// Answers kept; older ones are dropped first.
+pub const MAX_EVENTS: usize = 5_000;
+
+/// A word whose last gap is at least this many days counts as learned.
+pub const MATURE_DAYS: u32 = 21;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewEvent {
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+    pub id: String,
+    pub correct: bool,
+    #[serde(default)]
+    pub mode: QuizMode,
+}
+
+/// Adds an answer, dropping the oldest past [`MAX_EVENTS`].
+pub fn record(history: &mut Vec<ReviewEvent>, event: ReviewEvent) {
+    history.push(event);
+    if history.len() > MAX_EVENTS {
+        let extra = history.len() - MAX_EVENTS;
+        history.drain(..extra);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayStat {
+    pub day: DateKey,
+    pub reviewed: u32,
+    pub correct: u32,
+}
+
+impl DayStat {
+    pub fn empty(day: DateKey) -> Self {
+        Self { day, reviewed: 0, correct: 0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Missed {
+    pub id: String,
+    pub wrong: u32,
+    pub total: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewStats {
+    /// The last `days` days, oldest first, ending today.
+    pub days: Vec<DayStat>,
+    /// Percent right over the last 7 and 30 days; `None` with no answers.
+    pub accuracy_7: Option<u32>,
+    pub accuracy_30: Option<u32>,
+    /// Answers in the last 30 days.
+    pub reviewed_30: u32,
+    /// Days in a row with a review, up to today (or yesterday, if today has
+    /// none yet), and the longest run ever.
+    pub streak: u32,
+    pub best_streak: u32,
+    /// Words missed in the last 30 days, most misses first (at most 5).
+    pub most_missed: Vec<Missed>,
+    /// Words never reviewed with spaced repetition, still being learned
+    /// (gap under [`MATURE_DAYS`]), and learned.
+    pub new: usize,
+    pub learning: usize,
+    pub mature: usize,
+}
+
+fn percent(correct: u32, total: u32) -> Option<u32> {
+    (total > 0).then(|| (correct * 100 + total / 2) / total)
+}
+
+/// Current and best run of consecutive days in `log`.
+pub fn streaks(log: &DayCounts, today: DateKey) -> (u32, u32) {
+    let mut best = 0;
+    let mut run = 0;
+    let mut prev: Option<DateKey> = None;
+    for &day in log.iter().filter(|(d, n)| **n > 0 && **d <= today).map(|(d, _)| d) {
+        run = if prev.is_some_and(|p| p.next() == day) { run + 1 } else { 1 };
+        best = best.max(run);
+        prev = Some(day);
+    }
+    let current = match prev {
+        Some(last) if last == today || last.next() == today => run,
+        _ => 0,
+    };
+    (current, best)
+}
+
+impl ReviewStats {
+    /// `day_of` turns a timestamp into the learner's local date.
+    pub fn compute(
+        history: &[ReviewEvent],
+        log: &DayCounts,
+        entries: &[DailyEntry],
+        schedule: &Schedule,
+        today: DateKey,
+        days: usize,
+        day_of: impl Fn(i64) -> DateKey,
+    ) -> Self {
+        let mut first = today;
+        for _ in 1..days.max(30) {
+            first = first.prev();
+        }
+        let mut by_day: BTreeMap<DateKey, DayStat> = BTreeMap::new();
+        let mut missed: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+        for e in history {
+            let day = day_of(e.at);
+            if day < first || day > today {
+                continue;
+            }
+            let stat = by_day.entry(day).or_insert(DayStat::empty(day));
+            stat.reviewed += 1;
+            stat.correct += u32::from(e.correct);
+            let m = missed.entry(e.id.as_str()).or_default();
+            m.1 += 1;
+            m.0 += u32::from(!e.correct);
+        }
+
+        let mut series = Vec::with_capacity(days);
+        let mut day = today;
+        for _ in 0..days {
+            series.push(by_day.get(&day).copied().unwrap_or(DayStat::empty(day)));
+            day = day.prev();
+        }
+        series.reverse();
+
+        let since = |n: usize| {
+            let mut start = today;
+            for _ in 1..n {
+                start = start.prev();
+            }
+            by_day.range(start..).fold((0, 0), |(c, t), (_, s)| (c + s.correct, t + s.reviewed))
+        };
+        let (c7, t7) = since(7);
+        let (c30, t30) = since(30);
+
+        let alive = |id: &str| entries.iter().any(|e| e.id == id);
+        let mut most_missed: Vec<Missed> = missed
+            .into_iter()
+            .filter(|(id, (wrong, _))| *wrong > 0 && alive(id))
+            .map(|(id, (wrong, total))| Missed { id: id.to_owned(), wrong, total })
+            .collect();
+        most_missed.sort_by(|a, b| b.wrong.cmp(&a.wrong).then(a.total.cmp(&b.total)).then(a.id.cmp(&b.id)));
+        most_missed.truncate(5);
+
+        let (mut new, mut learning, mut mature) = (0, 0, 0);
+        for e in entries {
+            match schedule.get(&e.id) {
+                None => new += 1,
+                Some(c) if c.interval >= MATURE_DAYS => mature += 1,
+                Some(_) => learning += 1,
+            }
+        }
+        let (streak, best_streak) = streaks(log, today);
+
+        Self {
+            days: series,
+            accuracy_7: percent(c7, t7),
+            accuracy_30: percent(c30, t30),
+            reviewed_30: t30,
+            streak,
+            best_streak,
+            most_missed,
+            new,
+            learning,
+            mature,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::EntryDraft;
+    use crate::srs::SrsCard;
+
+    const DAY: i64 = 86_400_000;
+
+    fn d(s: &str) -> DateKey {
+        s.parse().unwrap()
+    }
+
+    /// Day 0 is 2026-12-01; timestamps are whole days from there.
+    fn day_of(ms: i64) -> DateKey {
+        let mut day = d("2026-12-01");
+        for _ in 0..ms.div_euclid(DAY) {
+            day = day.next();
+        }
+        day
+    }
+
+    fn ev(day: i64, id: &str, correct: bool) -> ReviewEvent {
+        ReviewEvent { at: day * DAY + 1000, id: id.into(), correct, mode: QuizMode::Flashcards }
+    }
+
+    fn entry(id: &str) -> DailyEntry {
+        let draft = EntryDraft { japanese: id.into(), translation: "t".into(), ..Default::default() };
+        draft.build(None, || id.into(), d("2026-11-01"), 0).unwrap()
+    }
+
+    #[test]
+    fn record_keeps_the_newest() {
+        let mut h = Vec::new();
+        for i in 0..(MAX_EVENTS + 3) {
+            record(&mut h, ev(0, &i.to_string(), true));
+        }
+        assert_eq!(h.len(), MAX_EVENTS);
+        assert_eq!(h[0].id, "3");
+    }
+
+    #[test]
+    fn streaks_allow_a_quiet_today() {
+        let mut log = DayCounts::new();
+        for day in ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-05", "2026-12-06"] {
+            log.insert(d(day), 2);
+        }
+        assert_eq!(streaks(&log, d("2026-12-06")), (2, 3));
+        assert_eq!(streaks(&log, d("2026-12-07")), (2, 3), "yesterday still counts");
+        assert_eq!(streaks(&log, d("2026-12-08")), (0, 3));
+        assert_eq!(streaks(&DayCounts::new(), d("2026-12-08")), (0, 0));
+    }
+
+    #[test]
+    fn stats_count_accuracy_days_and_misses() {
+        let history = vec![
+            ev(0, "a", false), // 2026-12-01, outside the last 7 days of 12-10
+            ev(5, "a", false),
+            ev(5, "b", true),
+            ev(9, "a", true),
+            ev(9, "b", false),
+            ev(9, "gone", false),
+            ev(9, "c", true),
+        ];
+        let entries = vec![entry("a"), entry("b"), entry("c"), entry("d")];
+        let mut schedule = Schedule::new();
+        schedule.insert("a".into(), SrsCard { interval: 1, ..Default::default() });
+        schedule.insert("b".into(), SrsCard { interval: 30, ..Default::default() });
+        schedule.insert("c".into(), SrsCard { interval: 0, ..Default::default() });
+        let log: DayCounts = [(d("2026-12-09"), 1), (d("2026-12-10"), 4)].into_iter().collect();
+        let today = d("2026-12-10");
+        let s = ReviewStats::compute(&history, &log, &entries, &schedule, today, 14, day_of);
+
+        assert_eq!(s.days.len(), 14);
+        assert_eq!(s.days.last().unwrap(), &DayStat { day: today, reviewed: 4, correct: 2 });
+        assert_eq!(s.days[13 - 4], DayStat { day: d("2026-12-06"), reviewed: 2, correct: 1 });
+        assert_eq!(s.reviewed_30, 7);
+        assert_eq!(s.accuracy_30, Some(43), "3 of 7");
+        assert_eq!(s.accuracy_7, Some(50), "3 of 6");
+        assert_eq!((s.streak, s.best_streak), (2, 2));
+        let missed: Vec<(&str, u32, u32)> = s.most_missed.iter().map(|m| (m.id.as_str(), m.wrong, m.total)).collect();
+        assert_eq!(missed, [("a", 2, 3), ("b", 1, 2)], "deleted words left out");
+        assert_eq!((s.new, s.learning, s.mature), (1, 2, 1));
+    }
+
+    #[test]
+    fn no_history_means_no_accuracy() {
+        let s = ReviewStats::compute(&[], &DayCounts::new(), &[], &Schedule::new(), d("2026-12-10"), 7, day_of);
+        assert_eq!((s.accuracy_7, s.accuracy_30, s.reviewed_30), (None, None, 0));
+        assert!(s.days.iter().all(|x| x.reviewed == 0));
+    }
+
+    #[test]
+    fn events_serialize_in_camel_case() {
+        let json = serde_json::to_value(ev(1, "a", true)).unwrap();
+        assert_eq!(json["mode"], "flashcards");
+        let old: ReviewEvent = serde_json::from_str(r#"{"at":5,"id":"x","correct":false}"#).unwrap();
+        assert_eq!(old.mode, QuizMode::Flashcards);
+    }
+}

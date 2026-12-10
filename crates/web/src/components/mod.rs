@@ -10,6 +10,8 @@ pub mod footer;
 pub mod heatmap;
 pub mod icon;
 pub mod navbar;
+pub mod quiz_card;
+pub mod review_stats;
 pub mod stat_cards;
 pub mod sync_panel;
 pub mod tag_picker;
