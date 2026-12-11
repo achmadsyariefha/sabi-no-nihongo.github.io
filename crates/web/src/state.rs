@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use leptos::prelude::*;
 use sabi_core::activity::{self, DayCounts};
+use sabi_core::backup::{self, Extras, Restored};
 use sabi_core::history::{self, ReviewEvent};
 use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
@@ -239,15 +240,50 @@ impl AppState {
         self.celebrate.update(|n| *n += 1);
     }
 
-    /// Adds imported words; a word with the same id is replaced.
-    pub fn import(self, incoming: Vec<DailyEntry>) {
-        let all_tags: Vec<String> = incoming.iter().flat_map(|e| e.tags.iter().cloned()).collect();
+    /// Adds imported words (a word with the same id is replaced), then what a
+    /// full backup holds besides: newer schedule cards, answers not here yet,
+    /// custom tags and per-day review counts. Nothing is deleted.
+    pub fn import(self, incoming: Vec<DailyEntry>, extras: Extras) -> Restored {
+        let mut all_tags: Vec<String> = incoming.iter().flat_map(|e| e.tags.iter().cloned()).collect();
+        all_tags.extend(extras.custom_tags.iter().cloned());
         // normalize_all also removes duplicates across entries.
         let new_tags = self.custom_tags.with_untracked(|saved| tags::normalize_all(&tags::new_custom_tags(&all_tags, saved)));
         if !new_tags.is_empty() {
             self.custom_tags.update(|saved| saved.extend(new_tags));
         }
         self.entries.update(|list| sabi_core::import::merge(list, incoming));
+
+        let mut restored = Restored::default();
+        if !extras.srs.is_empty() {
+            let mut srs = self.srs.get_untracked();
+            restored.cards = self.entries.with_untracked(|list| backup::merge_srs(&mut srs, &extras.srs, list));
+            if restored.cards > 0 {
+                self.srs.set(srs);
+            }
+        }
+        if !extras.history.is_empty() {
+            let mut history = self.history.get_untracked();
+            (restored.answers, restored.earliest_answer) = backup::merge_history(&mut history, &extras.history);
+            if let Some(at) = restored.earliest_answer {
+                // Restored answers may be older than the last one synced.
+                self.resend_answers_from(at);
+                self.history.set(history);
+            }
+        }
+        if !extras.review_log.is_empty() {
+            self.review_log.update(|log| backup::merge_review_log(log, &extras.review_log));
+        }
+        restored
+    }
+
+    /// Everything a full backup holds besides the words.
+    pub fn backup_extras(self) -> Extras {
+        Extras {
+            srs: self.srs.get_untracked(),
+            history: self.history.get_untracked(),
+            custom_tags: self.custom_tags.get_untracked(),
+            review_log: self.review_log.get_untracked(),
+        }
     }
 
     /// Deletes all words, custom tags and review history. Settings stay.

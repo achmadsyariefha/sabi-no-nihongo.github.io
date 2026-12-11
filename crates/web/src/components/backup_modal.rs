@@ -5,6 +5,7 @@ use leptos::html::{Button, Input};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::DailyEntry;
+use sabi_core::backup::{self, Extras, Restored};
 use sabi_core::{export, import};
 
 use crate::components::icon::{Icon, IconName};
@@ -22,10 +23,12 @@ enum Format {
     Anki,
 }
 
-fn download(format: Format, entries: &[DailyEntry]) {
+fn download(format: Format, entries: &[DailyEntry], extras: impl FnOnce() -> Extras) {
     let day = clock::today();
     let (name, mime, body) = match format {
-        Format::Json => (format!("sabi-no-nihongo-backup-{day}.json"), "application/json", export::to_json(entries)),
+        Format::Json => {
+            (format!("sabi-no-nihongo-backup-{day}.json"), "application/json", backup::to_json(entries, &extras(), clock::now_ms()))
+        }
         Format::Csv => (format!("sabi-no-nihongo-words-{day}.csv"), "text/csv;charset=utf-8", export::to_csv(entries)),
         Format::Anki => {
             (format!("sabi-no-nihongo-anki-{day}.txt"), "text/tab-separated-values;charset=utf-8", export::to_anki_tsv(entries))
@@ -40,8 +43,8 @@ fn download(format: Format, entries: &[DailyEntry]) {
 enum Step {
     Idle,
     Reading,
-    Preview { entries: Vec<DailyEntry>, skipped: usize, added: usize, replaced: usize },
-    Imported(usize),
+    Preview { entries: Vec<DailyEntry>, extras: Extras, skipped: usize, added: usize, replaced: usize },
+    Imported(usize, Restored),
     Failed(String),
     ConfirmReset,
     WasReset,
@@ -49,6 +52,30 @@ enum Step {
 
 fn words(n: usize) -> String {
     if n == 1 { "1 word".into() } else { format!("{n} words") }
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+}
+
+/// "the review schedule for 3 words, 12 review answers and 2 custom tags",
+/// or `None` for a word-only file.
+fn extras_summary(extras: &Extras) -> Option<String> {
+    let mut parts = Vec::new();
+    if !extras.srs.is_empty() {
+        parts.push(format!("the review schedule for {}", words(extras.srs.len())));
+    }
+    if !extras.history.is_empty() {
+        parts.push(plural(extras.history.len(), "review answer", "review answers"));
+    }
+    if !extras.custom_tags.is_empty() {
+        parts.push(plural(extras.custom_tags.len(), "custom tag", "custom tags"));
+    }
+    if parts.is_empty() && !extras.review_log.is_empty() {
+        parts.push("your review calendar".into());
+    }
+    let last = parts.pop()?;
+    Some(if parts.is_empty() { last } else { format!("{} and {last}", parts.join(", ")) })
 }
 
 #[component]
@@ -83,7 +110,7 @@ fn BackupDialog() -> impl IntoView {
         }
     });
 
-    let export = move |f: Format| state.entries.with_untracked(|list| download(f, list));
+    let export = move |f: Format| state.entries.with_untracked(|list| download(f, list, || state.backup_extras()));
 
     let picker = NodeRef::<Input>::new();
     let on_pick = move |_| {
@@ -102,7 +129,13 @@ fn BackupDialog() -> impl IntoView {
                     }),
                     Ok(got) => {
                         let plan = state.entries.with_untracked(|list| import::plan_merge(list, &got.entries));
-                        Step::Preview { entries: got.entries, skipped: got.skipped, added: plan.added, replaced: plan.replaced }
+                        Step::Preview {
+                            entries: got.entries,
+                            extras: got.extras,
+                            skipped: got.skipped,
+                            added: plan.added,
+                            replaced: plan.replaced,
+                        }
                     }
                 },
             };
@@ -110,17 +143,18 @@ fn BackupDialog() -> impl IntoView {
         });
     };
     let confirm_import = move |_| {
-        if let Step::Preview { entries, .. } = step.get_untracked() {
+        if let Step::Preview { entries, extras, .. } = step.get_untracked() {
             let n = entries.len();
-            state.import(entries);
-            step.set(Step::Imported(n));
+            let restored = state.import(entries, extras);
+            step.set(Step::Imported(n, restored));
         }
     };
 
     let status = move || match step.get() {
         Step::Idle | Step::ConfirmReset | Step::WasReset => None,
         Step::Reading => Some(view! { <p class="text-xs text-zinc-500">"Reading the file…"</p> }.into_any()),
-        Step::Preview { entries, skipped, added, replaced } => {
+        Step::Preview { entries, extras, skipped, added, replaced } => {
+            let also = extras_summary(&extras).map(|s| format!(" It also has {s}; newer ones on this device are kept."));
             let mut detail = format!("{} new", added);
             if replaced > 0 {
                 detail.push_str(&format!(", {replaced} will replace words with the same id"));
@@ -132,7 +166,7 @@ fn BackupDialog() -> impl IntoView {
                 view! {
                     <div class="rounded-xl border border-sakura-200 dark:border-sakura-900/60 bg-sakura-50/60 dark:bg-sakura-950/30 p-3 space-y-3">
                         <p class="text-sm text-zinc-700 dark:text-dim-200">
-                            "Found " <b>{words(entries.len())}</b> " (" {detail} ")." {skipped_note}
+                            "Found " <b>{words(entries.len())}</b> " (" {detail} ")." {skipped_note} {also}
                         </p>
                         <div class="flex justify-end gap-2">
                             <button
@@ -155,10 +189,22 @@ fn BackupDialog() -> impl IntoView {
                 .into_any(),
             )
         }
-        Step::Imported(n) => Some(
-            view! { <p class="text-sm font-semibold text-matcha-700 dark:text-matcha-400">"Imported " {words(n)} "."</p> }
+        Step::Imported(n, restored) => {
+            let mut extra = Vec::new();
+            if restored.cards > 0 {
+                extra.push(format!("schedule for {}", words(restored.cards)));
+            }
+            if restored.answers > 0 {
+                extra.push(plural(restored.answers, "review answer", "review answers"));
+            }
+            let extra = (!extra.is_empty()).then(|| format!(", plus {}", extra.join(" and ")));
+            Some(
+                view! {
+                    <p class="text-sm font-semibold text-matcha-700 dark:text-matcha-400">"Imported " {words(n)} {extra} "."</p>
+                }
                 .into_any(),
-        ),
+            )
+        }
         Step::Failed(msg) => Some(view! { <p class="text-sm text-sakura-600 dark:text-sakura-400">{msg}</p> }.into_any()),
     };
 
@@ -238,7 +284,7 @@ fn BackupDialog() -> impl IntoView {
                         <button type="button" class=EXPORT_BTN disabled=empty on:click=move |_| export(Format::Json)>
                             <Icon name=IconName::FileJson class="w-5 h-5 text-blue-500 mb-2" />
                             <span class="block text-xs font-bold text-zinc-900 dark:text-white">"JSON backup"</span>
-                            <span class="block text-[10px] text-zinc-500">"Full backup you can import"</span>
+                            <span class="block text-[10px] text-zinc-500">"Words, review schedule and history"</span>
                         </button>
                         <button type="button" class=EXPORT_BTN disabled=empty on:click=move |_| export(Format::Csv)>
                             <Icon name=IconName::FileSpreadsheet class="w-5 h-5 text-matcha-500 mb-2" />
@@ -275,7 +321,7 @@ fn BackupDialog() -> impl IntoView {
                         "Choose a JSON backup"
                     </button>
                     <p class="text-[11px] text-zinc-400 dark:text-dim-500">
-                        "Works with backups from this app and from Kotoba Daily. Words are added to your collection; nothing is deleted."
+                        "Works with backups from this app (old and new) and from Kotoba Daily. Words, review schedule and answers are added; nothing is deleted."
                     </p>
                     {status}
                 </section>

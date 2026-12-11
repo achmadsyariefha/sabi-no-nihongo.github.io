@@ -4,6 +4,7 @@
 //! storage, or the current time lives in `sabi-web` and passes values in.
 
 pub mod activity;
+pub mod backup;
 pub mod calendar;
 pub mod date;
 pub mod deinflect;

@@ -122,6 +122,13 @@ impl AppState {
         std::mem::forget(online);
     }
 
+    /// Makes the next sync send every answer from `at` on, e.g. answers
+    /// restored from a backup that are older than the last one sent. The
+    /// server stores each answer once, so ones it has are ignored.
+    pub fn resend_answers_from(self, at: i64) {
+        self.sync.state.update(|st| st.history_sent = st.history_sent.min(at - 1));
+    }
+
     fn has_unsent_changes(self) -> bool {
         if self.sync.account.with_untracked(Option::is_none) {
             return false;

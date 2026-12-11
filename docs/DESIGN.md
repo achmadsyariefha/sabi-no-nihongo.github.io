@@ -14,10 +14,10 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | 100% Rust app logic | Models, streaks, review, import/export written once in Rust and unit-tested natively |
 | Static hosting | `trunk build --release` → `dist/` → GitHub Pages via Actions |
 | Offline-first | Data lives in the browser (`localStorage`); works without network |
-| Backup-compatible | Can import a JSON backup exported from the React app, and vice versa |
+| Backup-compatible | Can import a JSON backup exported from the React app. Until Phase 13 the reverse worked too; full backups (§20) are a new format |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13.
 
 ### 1.1 Decisions
 
@@ -113,8 +113,9 @@ sabi-no-nihongo.github.io/
     │       ├── srs.rs         # SM-2 scheduler (Phase 4, port of backend utils/srs.ts)
     │       ├── quiz.rs        # type-the-reading and multiple-choice checks (Phase 9)
     │       ├── history.rs     # every review answer + ReviewStats (Phase 9; synced in 11)
-    │       ├── import.rs      # normalize_imported_entries → (Vec<Entry>, skipped)
-    │       ├── export.rs      # to_json, to_csv, to_anki_tsv
+    │       ├── import.rs      # parse any backup → (Vec<Entry>, skipped, Extras)
+    │       ├── export.rs      # to_csv, to_anki_tsv (+ word-only to_json)
+    │       ├── backup.rs      # full backup: to_json, extras_from, merge_* (Phase 13)
     │       ├── dict.rs        # offline word list: parse + search (Phase 6)
     │       ├── deinflect.rs   # 食べなかった → 食べる (Phase 8)
     │       ├── kanji.rs       # kanji list: strokes, grade, readings (Phase 8)
@@ -354,6 +355,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **10 — Example sentences** | Up to 3 Tatoeba sentences per dictionary word (`core::examples`, built by `dict-build examples`), shown under lookup results and usable as the entry's example (see §17) |
 | **11 — Synced review history** | Review answers travel with sync (`review_history` table, `core::sync::outgoing_history` / `apply_history`), so **Your progress**, the review streak and the reviewed-cards calendar match on every device (see §18) |
 | **12 — JLPT levels** | N5–N1 badges on lookup results, saved words and review cards from an unofficial JLPT list (`core::jlpt`, built by `dict-build jlpt`); filter the Vault and Review by level (see §19) |
+| **13 — Full backups** | The JSON backup also holds the SM-2 schedule, review answers, custom tags and review log (`core::backup`); importing restores them without deleting or overwriting newer data (see §20) |
 
 ---
 
@@ -459,7 +461,7 @@ Flashcards rely on the learner being honest about "I remembered". Phase 9 adds t
 | Type the reading | The card shows the word only. `quiz::check_reading` accepts kana or romaji (`from_romaji`), any of several readings saved as `きれい、キレイ` or `きょう / こんにち`, katakana = hiragana, `ー` = the vowel, and either spelling of a long o/e (`ō` = おう or おお). "Don't know" counts as wrong. A word saved without a reading can still be asked if it is written in kana |
 | Pick the meaning | The card shows the word and reading; `quiz::meaning_choices` picks up to 3 other meanings from the learner's own words (distinct, case-insensitive) and puts the right one at a random place. Keys 1–4 pick, Enter moves on |
 | Fallback | A card that can't be asked that way (no reading for kanji; fewer than 2 words with meanings) is shown as a normal flashcard with a note saying why |
-| History | Each answer is a `ReviewEvent { at, id, correct, mode }` in `sabi.reviewHistory.v1`, newest last, capped at 5,000. Not in backups. Synced since Phase 11 (§18); the SM-2 schedule, not the history, decides what's due. "Delete all data" clears it on the device (after signing out, so the server keeps its copy) |
+| History | Each answer is a `ReviewEvent { at, id, correct, mode }` in `sabi.reviewHistory.v1`, newest last, capped at 5,000. In backups since Phase 13 (§20). Synced since Phase 11 (§18); the SM-2 schedule, not the history, decides what's due. "Delete all data" clears it on the device (after signing out, so the server keeps its copy) |
 | Stats | `history::ReviewStats::compute`: right answers over 7 and 30 days, answers in 30 days, review streak and best (from the review log, so days before Phase 9 count; a streak stays alive until the end of the day after the last review), answers per day for 14 days (right vs missed), words by schedule stage (not started, learning, learned = gap of 21+ days) and the 5 words missed most in 30 days. Shown under the card as **Your progress** |
 
 ## 17. Example sentences (Phase 10)
@@ -484,7 +486,7 @@ Phase 9 kept answers on the device, so **Your progress** differed between a phon
 | Protocol | `SyncRequest` and `SyncResponse` gain `history` (serde default, so older apps and servers still work). The browser sends answers newer than `SyncState.history_sent`; the server stores them, keeps the newest 5,000 per user like the browser, and returns answers added since the cursor, minus the ones just sent. `apply_history` merges them in time order and moves `history_sent` up to the newest answer confirmed, but never past an answer given while the request was in flight, so that one goes out next time. After the update, `history_sent` starts at 0 and the first sync sends every answer kept |
 | Server | Migration `0003_review_history.sql`: `review_history (user_id, at, entry_id, correct, mode, change_seq)`, primary key `(user_id, at, entry_id)`, deleted with the account. Inserted in one `UNNEST` query with `ON CONFLICT DO NOTHING`; its `change_seq` counts toward the sync cursor. Answers for deleted words stay, as they do locally |
 | Streak and calendar | The review streak and the **Cards reviewed** calendars use `history::review_days`: per day, this device's review log or the synced answers, whichever is higher. So a day reviewed on another device counts, and days logged before Phase 9 still count |
-| Not synced | The daily review session (which card you're on), settings and custom tags stay per device. Backup files still contain words only |
+| Not synced | The daily review session (which card you're on), settings and custom tags stay per device. Backup files held words only until Phase 13 (§20) |
 
 ## 19. JLPT levels (Phase 12)
 
@@ -497,6 +499,18 @@ The JLPT publishes no official vocabulary lists, so levels come from Jonathan Wa
 | Loading | Fetched in the background at start-up (`AppState::jlpt`), because saved words show levels too; everything works without it, the badges and filters just don't appear. Cached offline by the service worker like the other lists |
 | Storage | Nothing new on words: the level is looked up, not saved, so it follows list updates and needs no sync or server change. The Vault level filter is page state; the Review level is kept in `ReviewSession.level` (serde default) and narrows All, Favorites or Due |
 
-## 20. Open questions
+## 20. Full backups (Phase 13)
+
+The JSON backup used to be the list of words, so restoring it on a new device lost the spaced-repetition schedule and **Your progress**.
+
+| Concern | Choice |
+|---|---|
+| Format | An object: `format: "sabi-no-nihongo-backup"`, `version: 2`, `exportedAt` (ms), `entries` (same word JSON as before), `srs` (word id → card, only cards of words in the file), `history` (answers), `customTags`, `reviewLog` (day → cards reviewed). `import::parse` tells it from the old list by the `entries` key; a plain list and `{v, data}` still import |
+| Reading | Lenient, like words: a card, answer, tag or day that doesn't parse is left out, not the whole file |
+| Restoring | Only adds. Words as before (same id → replaced). A card is taken unless the device's card was reviewed at the same time or later, and only for words now in the journal. Answers are added if their (time, word) isn't here, then capped at 5,000. Custom tags are added. Review counts keep the higher number per day. So importing the same file twice changes nothing |
+| Sync | Restored cards differ from what the server confirmed, so the next sync sends them as usual. Restored answers may be older than the last one sent, so `history_sent` is moved back to just before the earliest one; the server stores each answer once, so ones it has are ignored |
+| Not in backups | Settings, today's review session and the sync account stay per device |
+
+## 21. Open questions
 
 None blocking. Decisions are recorded in §1.1.
