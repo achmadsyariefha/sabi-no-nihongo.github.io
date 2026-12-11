@@ -6,9 +6,10 @@
 //! `level <TAB> spellings <TAB> readings`, the lists comma-separated and the
 //! spellings empty for kana-only words. `crates/dict-build` writes it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
-use crate::dict::Word;
+use crate::dict::{Dictionary, Word};
+use crate::model::DailyEntry;
 use crate::romaji::to_hiragana;
 
 pub const HEADER: &str = "# sabi-jlpt 1";
@@ -43,6 +44,38 @@ impl JlptWord {
         let readings = list(parts.next()?);
         (!readings.is_empty()).then_some(Self { level, written, readings })
     }
+}
+
+/// Other ways to look a cleaned row up in the dictionary when it isn't
+/// found as it is: without a trailing する (`案内` / `あんないする` is the
+/// noun あんない), then without a polite お or ご (`お酒` → `酒`).
+pub fn fallback_forms(written: &[String], readings: &[String]) -> Vec<(Vec<String>, Vec<String>)> {
+    let mut out = Vec::new();
+    let no_suru: Vec<String> =
+        readings.iter().filter_map(|r| r.strip_suffix("する").filter(|r| !r.is_empty()).map(str::to_owned)).collect();
+    if !no_suru.is_empty() {
+        out.push((written.iter().map(|w| w.strip_suffix("する").unwrap_or(w).to_owned()).collect(), no_suru));
+    }
+    let strip = |s: &String| ["お", "ご", "御"].iter().find_map(|p| s.strip_prefix(p)).filter(|r| !r.is_empty()).map(str::to_owned);
+    let plain: Vec<String> = readings.iter().filter_map(strip).collect();
+    if !plain.is_empty() {
+        out.push((written.iter().map(|w| strip(w).unwrap_or_else(|| w.clone())).collect(), plain));
+    }
+    out
+}
+
+impl JlptWord {
+    /// Whether a saved word (spelling, reading keys) is this list word. Kana
+    /// spellings were already matched by reading when looking up candidates.
+    fn matches(&self, japanese: &str, readings: &[String]) -> bool {
+        is_kana(japanese)
+            || (self.written.iter().any(|w| w == japanese)
+                && (readings.is_empty() || self.readings.iter().any(|r| readings.contains(&key(r)))))
+    }
+}
+
+fn reading_keys(reading: &str) -> Vec<String> {
+    forms(reading).iter().map(|r| key(r)).collect()
 }
 
 fn is_kana(s: &str) -> bool {
@@ -147,10 +180,85 @@ impl JlptList {
         self.words.is_empty()
     }
 
-    fn candidates(&self, form: &str) -> impl Iterator<Item = &JlptWord> {
-        self.by_form.get(&key(form)).into_iter().flatten().map(|&i| &self.words[i])
+    pub fn words(&self) -> &[JlptWord] {
+        &self.words
     }
 
+    /// Indexes (into [`JlptList::words`]) of the words at one level, in list order.
+    pub fn at_level(&self, level: u8) -> Vec<usize> {
+        (0..self.words.len()).filter(|&i| self.words[i].level == level).collect()
+    }
+
+    fn candidate_ids(&self, form: &str) -> impl Iterator<Item = usize> + '_ {
+        self.by_form.get(&key(form)).into_iter().flatten().copied()
+    }
+
+    fn candidates(&self, form: &str) -> impl Iterator<Item = &JlptWord> {
+        self.candidate_ids(form).map(|i| &self.words[i])
+    }
+
+    /// Which list words (indexes) are already in the journal: an entry
+    /// matches as in [`JlptList::level_of`].
+    pub fn in_journal(&self, entries: &[DailyEntry]) -> BTreeSet<usize> {
+        entries
+            .iter()
+            .flat_map(|e| {
+                let readings = reading_keys(&e.reading);
+                let japanese = e.japanese.trim();
+                self.candidate_ids(japanese).filter(move |&i| self.words[i].matches(japanese, &readings)).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// The dictionary word for each list word (same order as `ids`): one with
+    /// a shared reading and, unless either is kana-only, a shared spelling.
+    /// Prefers the word whose main spelling and reading match the list's.
+    pub fn dictionary_words<'a>(&self, ids: &[usize], dict: &'a Dictionary) -> Vec<Option<&'a Word>> {
+        let wanted: BTreeSet<String> = ids.iter().flat_map(|&i| self.words[i].readings.iter().map(|r| key(r))).collect();
+        let mut by_reading: HashMap<String, Vec<&'a Word>> = HashMap::new();
+        for w in dict.words() {
+            for r in &w.readings {
+                let k = key(r);
+                if wanted.contains(&k) {
+                    by_reading.entry(k).or_default().push(w);
+                }
+            }
+        }
+        ids.iter()
+            .map(|&i| {
+                let j = &self.words[i];
+                let found: Vec<&Word> = j
+                    .readings
+                    .iter()
+                    .flat_map(|r| by_reading.get(&key(r)).into_iter().flatten().copied())
+                    .filter(|w| j.written.is_empty() || w.written.is_empty() || j.written.iter().any(|s| w.written.contains(s)))
+                    .collect();
+                best_match(&j.written, &j.readings, &found)
+            })
+            .collect()
+    }
+}
+
+/// The dictionary word that best fits a list word: the one with exactly its
+/// spellings and readings (the list is built from dictionary words), then
+/// the same main spelling (kana-only for a kana word), then the same main
+/// reading.
+pub fn best_match<'a>(written: &[String], readings: &[String], found: &[&'a Word]) -> Option<&'a Word> {
+    found
+        .iter()
+        .copied()
+        .min_by_key(|w| {
+            let exact = w.written == written && w.readings == readings;
+            let same_spelling = match written.first() {
+                Some(s) => w.written.first() == Some(s),
+                None => w.written.is_empty(),
+            };
+            let same_reading = w.readings.first().map(|r| key(r)) == readings.first().map(|r| key(r));
+            (!exact, !same_spelling, !same_reading)
+        })
+}
+
+impl JlptList {
     /// The level of a dictionary word: a listed word with one of its
     /// readings and, if both have kanji spellings, one of its spellings.
     /// The easiest level wins when several match.
@@ -173,13 +281,8 @@ impl JlptList {
         if japanese.is_empty() {
             return None;
         }
-        let readings: Vec<String> = forms(reading).iter().map(|r| key(r)).collect();
-        let kana = is_kana(japanese);
-        self.candidates(japanese)
-            .filter(|j| kana || j.written.iter().any(|w| w == japanese))
-            .filter(|j| readings.is_empty() || kana || j.readings.iter().any(|r| readings.contains(&key(r))))
-            .map(|j| j.level)
-            .max()
+        let readings = reading_keys(reading);
+        self.candidates(japanese).filter(|j| j.matches(japanese, &readings)).map(|j| j.level).max()
     }
 }
 
@@ -197,6 +300,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn finds_words_in_the_journal() {
+        let l = list();
+        let entry = |jp: &str, rd: &str| {
+            let draft = crate::EntryDraft { japanese: jp.into(), reading: rd.into(), translation: "t".into(), ..Default::default() };
+            draft.build(None, || jp.into(), "2026-12-01".parse().unwrap(), 1).unwrap()
+        };
+        let got = l.in_journal(&[entry("逢う", "あう"), entry("コーヒー", ""), entry("何", "いずれ")]);
+        let names: Vec<String> = got.iter().map(|&i| l.words()[i].to_line()).collect();
+        // 逢う is a spelling of the N5 word (not the kana-only N1 あう); 何 needs a matching reading.
+        assert_eq!(names, vec!["5\t会う,逢う\tあう", "5\t\tコーヒー"]);
+    }
+
+    #[test]
+    fn matches_dictionary_words() {
+        let l = list();
+        let mut au = word(&["会う"], &["あう"]);
+        au.senses = vec![vec!["to meet".into()]];
+        let dict = Dictionary::from_words(vec![word(&["合う"], &["あう"]), au, word(&[], &["なに"])]);
+        let found = l.dictionary_words(&[0, 2], &dict);
+        assert_eq!(found[0].map(|w| w.headword()), Some("会う"), "the same main spelling wins");
+        assert_eq!(found[1].map(|w| w.reading()), Some("なに"), "a kana-only dictionary word matches by reading");
+        let draft = found[0].unwrap().to_draft();
+        assert_eq!((draft.romaji.as_str(), draft.translation.as_str(), draft.is_favorite), ("au", "to meet", false));
+    }
+
     fn list() -> JlptList {
         let text = "# sabi-jlpt 1\n# comment\n5\t会う,逢う\tあう\n5\t\tコーヒー\n3\t何\tなに,なん\n2\t脂\tあぶら\n4\t油\tあぶら\n1\t\tあう\n";
         JlptList::parse(text).unwrap()
@@ -211,6 +340,16 @@ mod tests {
         assert_eq!(clean_row("～派", "～は"), None, "suffixes are left out");
         assert_eq!(clean_row("故～", "こ～"), None);
         assert_eq!(clean_row("×", "ばつ"), Some((vec![], vec!["ばつ".into()])));
+    }
+
+    #[test]
+    fn fallback_forms_drop_suru_and_polite_prefix() {
+        let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(fallback_forms(&v(&["案内"]), &v(&["あんないする"])), vec![(v(&["案内"]), v(&["あんない"]))]);
+        assert_eq!(fallback_forms(&v(&[]), &v(&["けがする"])), vec![(v(&[]), v(&["けが"]))]);
+        assert_eq!(fallback_forms(&v(&["お酒"]), &v(&["おさけ"])), vec![(v(&["酒"]), v(&["さけ"]))]);
+        assert!(fallback_forms(&v(&["食べる"]), &v(&["たべる"])).is_empty());
+        assert!(fallback_forms(&v(&[]), &v(&["する"])).is_empty(), "する itself stays");
     }
 
     #[test]
@@ -277,5 +416,30 @@ mod shipped {
         assert_eq!(jlpt.level_of("たべる", ""), Some(5));
         let labelled = dict.words().iter().filter(|w| jlpt.level_of_word(w).is_some()).count();
         assert!(labelled > 6_000, "{labelled} words have a level");
+    }
+
+    /// Nearly every listed word can be added: it has a dictionary meaning.
+    #[test]
+    fn shipped_list_words_have_meanings() {
+        let jlpt = JlptList::parse(&read("jlpt-")).unwrap();
+        let dict = Dictionary::parse(&read("jmdict-")).unwrap();
+        for level in LEVELS {
+            let ids = jlpt.at_level(level);
+            let found = jlpt.dictionary_words(&ids, &dict);
+            let missing = found.iter().filter(|w| w.is_none()).count();
+            eprintln!("N{level}: {} words, {missing} without a dictionary entry", ids.len());
+            // The rest are rare spellings (浮ぶ) or words the common-word list
+            // lacks, more of them at N1.
+            let most = if level == 1 { ids.len() / 6 } else { ids.len() / 15 };
+            assert!(missing < most, "N{level}: {missing} of {} have no meaning", ids.len());
+        }
+        let n5 = jlpt.at_level(5);
+        let found = jlpt.dictionary_words(&n5, &dict);
+        let head = |q: &str| {
+            let i = n5.iter().position(|&i| jlpt.words()[i].written.first().map(String::as_str) == Some(q)).unwrap();
+            found[i].map(|w| (w.headword().to_owned(), w.reading().to_owned()))
+        };
+        assert_eq!(head("食べる"), Some(("食べる".into(), "たべる".into())));
+        assert_eq!(head("今日"), Some(("今日".into(), "きょう".into())));
     }
 }

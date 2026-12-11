@@ -12,11 +12,12 @@ struct Tab {
     icon: IconName,
 }
 
-const TABS: [Tab; 4] = [
+const TABS: [Tab; 5] = [
     Tab { href: "/", label: "Today's Word", short: "Today", icon: IconName::PenLine },
     Tab { href: "/vault", label: "Word Vault", short: "Vault", icon: IconName::BookOpen },
     Tab { href: "/calendar", label: "Calendar", short: "Calendar", icon: IconName::Calendar },
     Tab { href: "/review", label: "Review", short: "Review", icon: IconName::Layers },
+    Tab { href: "/jlpt", label: "JLPT", short: "JLPT", icon: IconName::GraduationCap },
 ];
 
 #[component]
@@ -50,10 +51,11 @@ pub fn Navbar() -> impl IntoView {
                                 <A
                                     href=app_href(tab.href)
                                     exact=true
-                                    attr:class="flex items-center gap-2 px-3.5 py-1.5 rounded-full text-sm font-medium transition-all text-zinc-600 dark:text-dim-400 hover:text-zinc-900 dark:hover:text-dim-200 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-white aria-[current=page]:font-semibold aria-[current=page]:shadow-sm dark:aria-[current=page]:bg-white dark:aria-[current=page]:text-dim-900"
+                                    attr:class="flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 py-1.5 rounded-full whitespace-nowrap text-sm font-medium transition-all text-zinc-600 dark:text-dim-400 hover:text-zinc-900 dark:hover:text-dim-200 aria-[current=page]:bg-zinc-900 aria-[current=page]:text-white aria-[current=page]:font-semibold aria-[current=page]:shadow-sm dark:aria-[current=page]:bg-white dark:aria-[current=page]:text-dim-900"
                                 >
                                     <Icon name=tab.icon />
-                                    <span>{tab.label}</span>
+                                    <span class="hidden lg:inline">{tab.label}</span>
+                                    <span class="lg:hidden">{tab.short}</span>
                                 </A>
                             }
                         })
@@ -101,7 +103,7 @@ pub fn Navbar() -> impl IntoView {
 #[component]
 pub fn BottomNav() -> impl IntoView {
     view! {
-        <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#fcfbf9]/95 dark:bg-dim-950/95 backdrop-blur-md border-t border-zinc-200/80 dark:border-dim-800 grid grid-cols-4">
+        <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#fcfbf9]/95 dark:bg-dim-950/95 backdrop-blur-md border-t border-zinc-200/80 dark:border-dim-800 grid grid-cols-5">
             {TABS
                 .iter()
                 .map(|tab| {
