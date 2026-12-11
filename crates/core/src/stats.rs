@@ -51,6 +51,23 @@ pub struct Hard {
     pub correct: u32,
 }
 
+/// Kanji quiz answers over all time (Phase 24).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KanjiAnswers {
+    pub answers: u32,
+    pub correct: u32,
+    /// Kanji answered at least [`HARD_MIN_ANSWERS`] times and missed at
+    /// least once, lowest share right first (at most [`HARD_COUNT`]).
+    pub hardest: Vec<HardKanji>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HardKanji {
+    pub kanji: char,
+    pub answers: u32,
+    pub correct: u32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Totals {
     pub words: usize,
@@ -73,7 +90,9 @@ pub struct LongStats {
     /// Words with at least [`HARD_MIN_ANSWERS`] answers and some missed,
     /// lowest share right first (at most [`HARD_COUNT`]).
     pub hardest: Vec<Hard>,
+    /// Word answers only; kanji answers are in `kanji`.
     pub totals: Totals,
+    pub kanji: KanjiAnswers,
 }
 
 fn prev_month(year: i32, month: u8) -> (i32, u8) {
@@ -91,6 +110,9 @@ impl LongStats {
         months: usize,
         level_of: impl Fn(&DailyEntry) -> Option<u8>,
     ) -> Self {
+        let kanji = kanji_answers(history);
+        let words: Vec<&ReviewEvent> = history.iter().filter(|e| !e.is_kanji()).collect();
+        let history = words.as_slice();
         // Words per month.
         let mut per_month: BTreeMap<(i32, u8), usize> = BTreeMap::new();
         for e in entries {
@@ -168,8 +190,35 @@ impl LongStats {
             levels: levels.into_iter().filter(|l| l.words > 0 || l.answers > 0).collect(),
             hardest,
             totals,
+            kanji,
         }
     }
+}
+
+fn kanji_answers(history: &[ReviewEvent]) -> KanjiAnswers {
+    let mut by_kanji: BTreeMap<char, (u32, u32)> = BTreeMap::new();
+    for e in history {
+        if let Some(k) = e.kanji() {
+            let s = by_kanji.entry(k).or_default();
+            s.0 += 1;
+            s.1 += u32::from(e.correct);
+        }
+    }
+    let answers = by_kanji.values().map(|s| s.0).sum();
+    let correct = by_kanji.values().map(|s| s.1).sum();
+    let mut hardest: Vec<HardKanji> = by_kanji
+        .into_iter()
+        .filter(|(_, (n, c))| *n >= HARD_MIN_ANSWERS && c < n)
+        .map(|(kanji, (answers, correct))| HardKanji { kanji, answers, correct })
+        .collect();
+    hardest.sort_by(|a, b| {
+        (u64::from(a.correct) * u64::from(b.answers))
+            .cmp(&(u64::from(b.correct) * u64::from(a.answers)))
+            .then(b.answers.cmp(&a.answers))
+            .then(a.kanji.cmp(&b.kanji))
+    });
+    hardest.truncate(HARD_COUNT);
+    KanjiAnswers { answers, correct, hardest }
 }
 
 #[cfg(test)]
@@ -232,6 +281,28 @@ mod tests {
         assert_eq!(s.totals.since, Some("2026-01-05".parse().unwrap()));
         assert_eq!((s.totals.answers, s.totals.correct), (9, 5));
         assert_eq!(percent(s.totals.correct, s.totals.answers), Some(56));
+    }
+
+    #[test]
+    fn kanji_answers_are_counted_apart() {
+        use crate::history::kanji_event_id;
+        let k = |at: i64, c: char, correct: bool| ReviewEvent { at, id: kanji_event_id(c), correct, mode: QuizMode::Choice };
+        let history = vec![
+            ans(1, "猫", true, QuizMode::Choice),
+            k(2, '学', false),
+            k(3, '学', true),
+            k(4, '学', false),
+            k(5, '校', true),
+            k(6, '校', true),
+            k(7, '校', false),
+            k(8, '食', false),
+        ];
+        let s = LongStats::compute(&[entry("猫", "2026-12-03")], &history, "2026-12-11".parse().unwrap(), 12, |_| None);
+        assert_eq!((s.totals.answers, s.totals.correct), (1, 1), "words only");
+        assert_eq!(s.modes.len(), 1);
+        assert_eq!((s.kanji.answers, s.kanji.correct), (7, 3));
+        let hard: Vec<char> = s.kanji.hardest.iter().map(|h| h.kanji).collect();
+        assert_eq!(hard, ['学', '校'], "1 of 3 before 2 of 3; 食 has too few answers");
     }
 
     #[test]

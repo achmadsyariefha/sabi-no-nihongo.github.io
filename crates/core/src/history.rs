@@ -29,6 +29,31 @@ pub struct ReviewEvent {
     pub mode: QuizMode,
 }
 
+/// Ids of kanji quiz answers start with this (Phase 24), so they share the
+/// history, its sync and its backups with word answers while staying
+/// apart in the stats. Older app versions see them as answers for a word
+/// they don't have.
+pub const KANJI_PREFIX: &str = "kanji:";
+
+/// The history id for an answer about kanji `c`.
+pub fn kanji_event_id(c: char) -> String {
+    format!("{KANJI_PREFIX}{c}")
+}
+
+impl ReviewEvent {
+    /// The kanji this answer was about, if it is a kanji quiz answer.
+    pub fn kanji(&self) -> Option<char> {
+        let rest = self.id.strip_prefix(KANJI_PREFIX)?;
+        let mut chars = rest.chars();
+        let c = chars.next()?;
+        chars.next().is_none().then_some(c)
+    }
+
+    pub fn is_kanji(&self) -> bool {
+        self.id.starts_with(KANJI_PREFIX)
+    }
+}
+
 /// Adds an answer, dropping the oldest past [`MAX_EVENTS`].
 pub fn record(history: &mut Vec<ReviewEvent>, event: ReviewEvent) {
     history.push(event);
@@ -93,6 +118,13 @@ pub struct ReviewStats {
     pub new: usize,
     pub learning: usize,
     pub mature: usize,
+    /// Kanji quiz answers in the last 30 days and the share right (Phase 24).
+    /// The figures above are words only; the streak counts both.
+    pub kanji_reviewed_30: u32,
+    pub kanji_accuracy_30: Option<u32>,
+    /// Kanji missed in the last 30 days, most misses first (at most 5);
+    /// `id` is the kanji itself.
+    pub kanji_missed: Vec<Missed>,
 }
 
 fn percent(correct: u32, total: u32) -> Option<u32> {
@@ -133,9 +165,28 @@ impl ReviewStats {
         }
         let mut by_day: BTreeMap<DateKey, DayStat> = BTreeMap::new();
         let mut missed: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+        let mut kanji_missed: BTreeMap<char, (u32, u32)> = BTreeMap::new();
+        let (mut kanji_right, mut kanji_total) = (0, 0);
+        let mut month_start = today;
+        for _ in 1..30 {
+            month_start = month_start.prev();
+        }
         for e in history {
             let day = day_of(e.at);
             if day < first || day > today {
+                continue;
+            }
+            if let Some(k) = e.kanji() {
+                if day >= month_start {
+                    kanji_total += 1;
+                    kanji_right += u32::from(e.correct);
+                    let m = kanji_missed.entry(k).or_default();
+                    m.1 += 1;
+                    m.0 += u32::from(!e.correct);
+                }
+                continue;
+            }
+            if e.is_kanji() {
                 continue;
             }
             let stat = by_day.entry(day).or_insert(DayStat::empty(day));
@@ -195,8 +246,22 @@ impl ReviewStats {
             new,
             learning,
             mature,
+            kanji_reviewed_30: kanji_total,
+            kanji_accuracy_30: percent(kanji_right, kanji_total),
+            kanji_missed: most_missed_kanji(kanji_missed),
         }
     }
+}
+
+fn most_missed_kanji(counts: BTreeMap<char, (u32, u32)>) -> Vec<Missed> {
+    let mut list: Vec<Missed> = counts
+        .into_iter()
+        .filter(|(_, (wrong, _))| *wrong > 0)
+        .map(|(k, (wrong, total))| Missed { id: k.to_string(), wrong, total })
+        .collect();
+    list.sort_by(|a, b| b.wrong.cmp(&a.wrong).then(a.total.cmp(&b.total)).then(a.id.cmp(&b.id)));
+    list.truncate(5);
+    list
 }
 
 #[cfg(test)]
@@ -227,6 +292,34 @@ mod tests {
     fn entry(id: &str) -> DailyEntry {
         let draft = EntryDraft { japanese: id.into(), translation: "t".into(), ..Default::default() };
         draft.build(None, || id.into(), d("2026-11-01"), 0).unwrap()
+    }
+
+    #[test]
+    fn kanji_answers_are_kept_apart() {
+        let k = |day: i64, c: char, correct: bool| ReviewEvent { at: day * DAY + 5, id: kanji_event_id(c), correct, mode: QuizMode::Choice };
+        assert_eq!(k(0, '学', true).kanji(), Some('学'));
+        assert_eq!(ev(0, "a", true).kanji(), None);
+        assert!(!ev(0, "a", true).is_kanji());
+        let history = vec![
+            ev(8, "a", true),
+            ev(9, "a", false),
+            k(9, '学', false),
+            k(9, '学', false),
+            k(9, '校', true),
+            k(10, '校', false),
+            k(10, '食', true),
+        ];
+        let entries = vec![entry("a")];
+        let s = ReviewStats::compute(&history, &DayCounts::new(), &entries, &Schedule::new(), d("2026-12-11"), 14, day_of);
+        assert_eq!(s.reviewed_30, 2, "words only");
+        assert_eq!(s.accuracy_30, Some(50));
+        assert_eq!(s.days.iter().map(|d| d.reviewed).sum::<u32>(), 2);
+        assert_eq!(s.most_missed.len(), 1);
+        assert_eq!(s.kanji_reviewed_30, 5);
+        assert_eq!(s.kanji_accuracy_30, Some(40));
+        let missed: Vec<(&str, u32, u32)> = s.kanji_missed.iter().map(|m| (m.id.as_str(), m.wrong, m.total)).collect();
+        assert_eq!(missed, [("学", 2, 2), ("校", 1, 2)]);
+        assert_eq!(s.streak, 3, "kanji days count toward the streak");
     }
 
     #[test]

@@ -197,6 +197,38 @@ pub fn StatsPage() -> impl IntoView {
     };
 
     let kanji_view = move || {
+        let answers = data.with(|d| d.kanji.clone());
+        let quiz = (answers.answers > 0).then(|| {
+            view! {
+                <div class="mt-4 pt-3 border-t border-zinc-100 dark:border-dim-800 space-y-2">
+                    <p class="text-sm text-zinc-700 dark:text-dim-200">
+                        "Quiz: "
+                        <b class="text-zinc-900 dark:text-white">{pct(percent(answers.correct, answers.answers))}</b>
+                        {format!(" right ({} of {})", answers.correct, answers.answers)}
+                    </p>
+                    {(!answers.hardest.is_empty())
+                        .then(|| {
+                            view! {
+                                <p class="text-xs text-zinc-500 dark:text-dim-400 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                                    "Hardest:"
+                                    {answers
+                                        .hardest
+                                        .iter()
+                                        .map(|h| {
+                                            view! {
+                                                <span>
+                                                    <span class="font-jp text-base font-semibold text-zinc-900 dark:text-white">{h.kanji.to_string()}</span>
+                                                    <span class="ml-1 text-rose-600 dark:text-rose-400">{format!("{}/{}", h.correct, h.answers)}</span>
+                                                </span>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </p>
+                            }
+                        })}
+                </div>
+            }
+        });
         let body = match kanji_progress.get() {
             Some((0, _)) => view! { <p class="mt-3 text-sm text-zinc-500 dark:text-dim-400">"None of your words use kanji yet."</p> }.into_any(),
             Some((count, p)) => {
@@ -244,6 +276,7 @@ pub fn StatsPage() -> impl IntoView {
             <section class=TILE aria-labelledby="kanji-title">
                 <h2 id="kanji-title" class=LABEL>"Kanji"</h2>
                 {body}
+                {quiz}
             </section>
         }
     };
