@@ -1,4 +1,5 @@
 pub mod account_controls;
+pub mod audio_settings;
 pub mod backup_modal;
 pub mod calendar_grid;
 pub mod confetti;

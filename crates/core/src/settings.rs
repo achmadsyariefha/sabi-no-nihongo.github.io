@@ -14,12 +14,51 @@ pub enum Theme {
     Dark,
 }
 
+/// How fast words and sentences are read aloud.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeechRate {
+    Slow,
+    /// A little slower than normal, for learning.
+    #[default]
+    Learning,
+    Normal,
+}
+
+impl SpeechRate {
+    pub const ALL: [SpeechRate; 3] = [SpeechRate::Slow, SpeechRate::Learning, SpeechRate::Normal];
+
+    /// The Web Speech API rate (1.0 is normal speed).
+    pub fn rate(self) -> f32 {
+        match self {
+            SpeechRate::Slow => 0.7,
+            SpeechRate::Learning => 0.9,
+            SpeechRate::Normal => 1.0,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SpeechRate::Slow => "Slow",
+            SpeechRate::Learning => "A bit slow",
+            SpeechRate::Normal => "Normal",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub theme: Theme,
     /// Words-per-day goal (not a hard limit).
     pub daily_limit: DailyLimit,
+    /// The Japanese voice to read with, by name; `None` (or a voice this
+    /// device doesn't have) uses the first Japanese voice (Phase 16).
+    pub voice: Option<String>,
+    pub speech_rate: SpeechRate,
+    /// Read each review card's word aloud when it appears, and the word or
+    /// sentence after answering.
+    pub auto_play: bool,
 }
 
 impl Theme {
@@ -45,12 +84,17 @@ mod tests {
         // Phase 0 settings (theme only) still load.
         let old: Settings = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
         assert_eq!(old.theme, Theme::Light);
+        // Settings from before Phase 16 read at the learning speed, no auto-play.
+        assert_eq!((old.voice, old.speech_rate, old.auto_play), (None, SpeechRate::Learning, false));
     }
 
     #[test]
     fn theme_serializes_lowercase() {
-        let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three };
-        assert_eq!(serde_json::to_string(&s).unwrap(), r#"{"theme":"dark","dailyLimit":3}"#);
+        let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
+        assert_eq!(
+            serde_json::to_string(&s).unwrap(),
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false}"#
+        );
     }
 
     #[test]

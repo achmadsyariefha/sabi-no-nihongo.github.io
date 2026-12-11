@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app. Until Phase 13 the reverse worked too; full backups (§20) are a new format |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15, audio settings and a listening mode in Phase 16.
 
 ### 1.1 Decisions
 
@@ -359,6 +359,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **13 — Full backups** | The JSON backup also holds the SM-2 schedule, review answers, custom tags and review log (`core::backup`); importing restores them without deleting or overwriting newer data (see §20) |
 | **14 — Study by JLPT level** | A **JLPT** page lists each level's words with dictionary meanings and how many are in the journal, filters to learn / in journal, and adds a word in one tap (`JlptList::at_level`, `in_journal`, `dictionary_words`, `Word::to_draft`) (see §21) |
 | **15 — Sentence quizzes** | Two Review modes from the Tatoeba sentences: **Fill the blank** and **Build the sentence** (`core::sentence`) (see §22) |
+| **16 — Audio & listening** | Voice and speed settings, auto-play on review cards, and a **Listen** quiz mode (see §23) |
 
 ---
 
@@ -535,6 +536,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | No question | A word with no usable sentence is shown as a flashcard with a note, as in the other modes |
 | Not done | Typing the hidden word, splitting long kana runs at particles (a sentence all in kana is one piece, so it is skipped), audio |
 
-## 23. Open questions
+## 23. Audio & listening (Phase 16)
+
+| Concern | Choice |
+|---|---|
+| Settings | `Settings.voice` (a voice name, `None` = first Japanese voice), `speech_rate` (`SpeechRate`: slow 0.7, a bit slow 0.9 (default, as before), normal 1.0) and `auto_play`. Stored with the other settings, so per device: voices differ between devices anyway. Older settings load with the defaults |
+| Speech | `services::speech::configure` is kept in step with the settings by an effect; `speak` uses the chosen voice if this device has it, else the first Japanese one. `japanese_voices` lists them and `voiceschanged` refreshes the list (Chrome fills it late) |
+| Panel | **Audio** under **Ask by** on the Review page: voice, speed (plays a sample), auto-play, **Try it** |
+| Listen mode | `QuizMode::Listen`: the word is read when the card appears (always, auto-play or not), a big button plays it again, and the meanings are picked as in Pick meaning (`picks_meaning`). The word appears once answered. Without speech support the card falls back to a flashcard |
+| Auto-play | Reads each card when it appears in Flashcards and Pick meaning, not in modes where the sound tells the answer (`hides_sound`: Type reading, Fill blank) or the sentence modes; once answered, reads the word, or the full sentence in the sentence modes. Leaving the page stops speech |
+
+## 24. Open questions
 
 None blocking. Decisions are recorded in §1.1.
