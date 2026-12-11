@@ -114,6 +114,11 @@ impl KanjiList {
         self.kanji.is_empty()
     }
 
+    /// Every kanji, by literal.
+    pub fn all(&self) -> &[Kanji] {
+        &self.kanji
+    }
+
     pub fn get(&self, c: char) -> Option<&Kanji> {
         self.kanji.binary_search_by_key(&c, |k| k.literal).ok().map(|i| &self.kanji[i])
     }
@@ -132,9 +137,154 @@ impl KanjiList {
     }
 }
 
+/// A kanji from the learner's saved words (Phase 17).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YourKanji {
+    pub kanji: Kanji,
+    /// Ids of the saved words that use it, newest first.
+    pub words: Vec<String>,
+}
+
+/// The kanji in the saved words that the list knows, with the words using
+/// each: most used in your words first, then most common in general.
+/// `entries` should be newest first.
+pub fn your_kanji(entries: &[crate::model::DailyEntry], list: &KanjiList) -> Vec<YourKanji> {
+    let mut out: Vec<YourKanji> = Vec::new();
+    for e in entries {
+        for k in list.in_text(&e.japanese) {
+            match out.iter_mut().find(|y| y.kanji.literal == k.literal) {
+                Some(y) => y.words.push(e.id.clone()),
+                None => out.push(YourKanji { kanji: k.clone(), words: vec![e.id.clone()] }),
+            }
+        }
+    }
+    out.sort_by_key(|y| (std::cmp::Reverse(y.words.len()), y.kanji.frequency.unwrap_or(u16::MAX), y.kanji.literal));
+    out
+}
+
+impl Kanji {
+    /// Its meanings for a question: the first two, leaving out notes like
+    /// "one radical (no.1)" and numbers like "10**16".
+    pub fn short_meaning(&self) -> String {
+        self.meanings
+            .iter()
+            .filter(|m| !m.contains("radical") && !m.contains("**"))
+            .take(2)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// Its main readings for a question: the first on'yomi and the first
+    /// kun'yomi, okurigana in brackets (ショク / た(べる)).
+    pub fn short_reading(&self) -> String {
+        let kun = self.kun.first().map(|k| {
+            let k = k.trim_matches('-');
+            match k.split_once('.') {
+                Some((stem, oku)) => format!("{stem}({oku})"),
+                None => k.to_owned(),
+            }
+        });
+        [self.on.first().cloned(), kun].into_iter().flatten().collect::<Vec<_>>().join(" / ")
+    }
+}
+
+/// What a kanji question asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KanjiAsk {
+    Meaning,
+    Reading,
+}
+
+/// A kanji question: options to pick from and which is right.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KanjiQuestion {
+    pub literal: char,
+    pub ask: KanjiAsk,
+    pub options: Vec<String>,
+    pub answer: usize,
+}
+
+/// Builds a question on `target`, with up to three wrong options taken from
+/// `pool` (other kanji, different answers). `None` if `target` has nothing
+/// to ask or no other option exists. `rand_below(n)` returns a number in `0..n`.
+pub fn kanji_question(target: &Kanji, pool: &[&Kanji], ask: KanjiAsk, mut rand_below: impl FnMut(usize) -> usize) -> Option<KanjiQuestion> {
+    let text = |k: &Kanji| match ask {
+        KanjiAsk::Meaning => k.short_meaning(),
+        KanjiAsk::Reading => k.short_reading(),
+    };
+    let correct = text(target);
+    if correct.is_empty() {
+        return None;
+    }
+    let mut others: Vec<String> = Vec::new();
+    for k in pool {
+        let t = text(k);
+        if k.literal != target.literal && !t.is_empty() && t != correct && !others.contains(&t) {
+            others.push(t);
+        }
+    }
+    if others.is_empty() {
+        return None;
+    }
+    let take = (crate::quiz::CHOICES - 1).min(others.len());
+    for i in 0..take {
+        let j = i + rand_below(others.len() - i);
+        others.swap(i, j);
+    }
+    others.truncate(take);
+    let answer = rand_below(others.len() + 1);
+    others.insert(answer, correct);
+    Some(KanjiQuestion { literal: target.literal, ask, options: others, answer })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(id: &str, japanese: &str) -> crate::model::DailyEntry {
+        let draft = crate::model::EntryDraft { japanese: japanese.into(), translation: "x".into(), ..Default::default() };
+        draft.build(None, || id.into(), "2026-12-01".parse().unwrap(), 0).unwrap()
+    }
+
+    fn k(literal: char, freq: u16, on: &str, kun: &str, meanings: &str) -> Kanji {
+        let list = |s: &str| s.split(';').filter(|x| !x.is_empty()).map(str::to_owned).collect();
+        Kanji { literal, strokes: 1, grade: None, frequency: Some(freq), on: list(on), kun: list(kun), meanings: list(meanings) }
+    }
+
+    #[test]
+    fn collects_your_kanji_most_used_first() {
+        let list = KanjiList::from_kanji(vec![
+            k('食', 328, "ショク", "た.べる", "eat;food"),
+            k('学', 63, "ガク", "まな.ぶ", "study"),
+            k('校', 294, "コウ", "", "school"),
+            k('物', 215, "ブツ", "もの", "thing"),
+        ]);
+        let entries = [entry("a", "食べ物"), entry("b", "学校"), entry("c", "食事"), entry("d", "ねこ")];
+        let yours = your_kanji(&entries, &list);
+        let order: Vec<(char, usize)> = yours.iter().map(|y| (y.kanji.literal, y.words.len())).collect();
+        assert_eq!(order, [('食', 2), ('学', 1), ('物', 1), ('校', 1)], "事 isn't in the list; ties by frequency");
+        assert_eq!(yours[0].words, ["a", "c"]);
+    }
+
+    #[test]
+    fn short_texts_and_questions() {
+        let eat = k('食', 328, "ショク;ジキ", "く.う;た.べる", "eat;food;meal");
+        assert_eq!(eat.short_meaning(), "eat; food");
+        assert_eq!(k('京', 74, "キョウ", "", "capital;10**16").short_meaning(), "capital");
+        assert_eq!(k('一', 2, "イチ", "", "one;one radical (no.1)").short_meaning(), "one");
+        assert_eq!(eat.short_reading(), "ショク / く(う)");
+        assert_eq!(k('一', 2, "イチ", "ひと-;ひと.つ", "one").short_reading(), "イチ / ひと");
+        let school = k('校', 294, "コウ", "", "school");
+        let study = k('学', 63, "ガク", "まな.ぶ", "study");
+        let first = |_| 0;
+        let q = kanji_question(&eat, &[&eat, &school, &study], KanjiAsk::Meaning, first).unwrap();
+        assert_eq!(q.options, ["eat; food", "school", "study"]);
+        assert_eq!(q.answer, 0);
+        let q = kanji_question(&school, &[&eat, &study], KanjiAsk::Reading, first).unwrap();
+        assert_eq!(q.options[q.answer], "コウ");
+        assert!(kanji_question(&eat, &[&eat], KanjiAsk::Meaning, first).is_none(), "needs another kanji");
+    }
 
     const SAMPLE: &str = "# sabi-kanji 1
 # a comment
