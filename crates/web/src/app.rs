@@ -15,6 +15,7 @@ pub fn App() -> impl IntoView {
     let state = AppState::load();
     state.sync_theme();
     state.sync_speech();
+    crate::services::reminders::start(state);
     state.start_sync();
     state.load_jlpt();
     provide_context(state);

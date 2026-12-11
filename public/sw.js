@@ -47,6 +47,17 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// A click on a daily reminder (Phase 18) focuses the open app, or opens it.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((w) => w.url.startsWith(SHELL) && "focus" in w);
+      return open ? open.focus() : self.clients.openWindow(SHELL);
+    }),
+  );
+});
+
 async function page(req) {
   const cache = await caches.open(CACHE);
   try {

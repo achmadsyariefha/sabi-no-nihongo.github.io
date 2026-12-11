@@ -4,6 +4,8 @@ pub mod clock;
 pub mod dictionary;
 pub mod files;
 pub mod ids;
+pub mod notify;
+pub mod reminders;
 pub mod speech;
 pub mod storage;
 pub mod theme;

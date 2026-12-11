@@ -172,6 +172,11 @@ impl AppState {
         self.settings.with(|s| s.auto_play)
     }
 
+    pub fn set_reminder(self, reminder: sabi_core::reminder::ReminderSettings) {
+        self.settings.update(|s| s.reminder = reminder);
+        crate::services::reminders::rearm(self);
+    }
+
     pub fn toggle_theme(self) {
         let next = if self.is_dark.get_untracked() { Theme::Light } else { Theme::Dark };
         self.settings.update(|s| s.theme = next);
