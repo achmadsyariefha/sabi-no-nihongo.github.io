@@ -23,6 +23,7 @@ pub mod review;
 pub mod romaji;
 pub mod sentence;
 pub mod srs;
+pub mod stats;
 pub mod sync;
 pub mod settings;
 pub mod streak;

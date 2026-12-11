@@ -365,6 +365,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **19 — Typing in Fill blank** | Fill blank can be answered by typing; Build splits long kana stretches at particles (see §26) |
 | **20 — Kanji in spaced repetition** | Each kanji gets its own SM-2 schedule; the kanji quiz asks due kanji first and shows due/learned counts (see §27) |
 | **21 — Sync the kanji schedule** | Kanji cards travel with sync (`kanji_reviews` table, `core::sync::outgoing_kanji` / `apply_kanji`), newest review wins (see §28) |
+| **22 — Stats page** | `/stats`: totals, words per month, accuracy by quiz mode and JLPT level, kanji progress, hardest words (`core::stats`) (see §29) |
 
 ---
 
@@ -600,6 +601,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Web | Changes to the kanji schedule start the debounced sync like words and answers do. Restoring a backup's kanji schedule while signed in sends it on the next sync. Signing out keeps the local schedule |
 | Not done | Kanji in **Your progress** |
 
-## 29. Open questions
+## 29. Stats page (Phase 22)
+
+| Concern | Choice |
+|---|---|
+| Page | `/stats`, linked from **All stats** above Your progress on Review and **Stats** on Calendar; not a sixth tab, since five tabs already fill mid-size screens |
+| Numbers | `stats::LongStats::compute(entries, history, today, months, level_of)`: words per month for the last 12 months (by the word's date); answers and share right per quiz mode; words, answers and share right per JLPT level (N5→N1, then no level); up to 10 hardest words (at least 3 answers, some missed, lowest share right first, compared exactly); totals (words, days logged, first date, answers, right) |
+| Deleted words | Their answers count in the totals and by mode, not by level or among the hardest |
+| Kanji | `kanji::progress` over your kanji. The kanji list loads only for someone who has a kanji schedule (they used the quiz, so it's cached); others see a pointer to Study → Kanji |
+| Limits | Answers come from the review history, which keeps the newest 5,000 |
+
+## 30. Open questions
 
 None blocking. Decisions are recorded in §1.1.

@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use sabi_core::activity::words_per_day;
 use sabi_core::calendar::{Month, summarize};
@@ -8,6 +9,7 @@ use crate::components::calendar_grid::CalendarGrid;
 use crate::components::entry_card::EntryCard;
 use crate::components::heatmap::{Heatmap, Palette};
 use crate::components::icon::{Icon, IconName};
+use crate::services::base::app_href;
 use crate::state::use_app_state;
 
 const CARD: &str = "bg-white dark:bg-dim-900 rounded-2xl border border-zinc-200/80 dark:border-dim-800 p-5";
@@ -137,6 +139,13 @@ pub fn CalendarPage() -> impl IntoView {
                     </p>
                 </div>
                 <div class="flex items-center gap-2">
+                    <A
+                        href=app_href("/stats")
+                        attr:class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-dim-900 border border-zinc-200 dark:border-dim-800 text-xs font-semibold text-zinc-700 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                    >
+                        <Icon name=IconName::ChartColumn class="w-3.5 h-3.5" />
+                        "Stats"
+                    </A>
                     <button
                         type="button"
                         class="px-3 py-1.5 rounded-xl bg-white dark:bg-dim-900 border border-zinc-200 dark:border-dim-800 text-xs font-semibold text-zinc-700 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800"
