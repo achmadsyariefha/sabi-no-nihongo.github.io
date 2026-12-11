@@ -293,6 +293,7 @@ fn KanjiQuiz(yours: Memo<Vec<YourKanji>>) -> impl IntoView {
             }
         });
         last.set(Some(q.literal));
+        state.record_kanji_answer(q.literal, right);
         if scheduled {
             let rating = if right { Rating::Pass } else { Rating::Fail };
             let key = kanji::schedule_key(q.literal);

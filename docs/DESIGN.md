@@ -367,6 +367,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **21 — Sync the kanji schedule** | Kanji cards travel with sync (`kanji_reviews` table, `core::sync::outgoing_kanji` / `apply_kanji`), newest review wins (see §28) |
 | **22 — Stats page** | `/stats`: totals, words per month, accuracy by quiz mode and JLPT level, kanji progress, hardest words (`core::stats`) (see §29) |
 | **23 — Hints for typed answers** | **Hint** in Type reading and typed Fill blank: first kana, then length (`quiz::hint`); a hinted right answer in Due is `Rating::Hard` (see §30) |
+| **24 — Kanji in Your progress** | Kanji quiz answers go in the review history as `kanji:<kanji>` and are counted apart (`ReviewStats.kanji_*`, `LongStats.kanji`) (see §31) |
 
 ---
 
@@ -622,6 +623,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Scoring | Right after a hint: "Right, with a hint", recorded as right in the history. In Due it is `Rating::Hard`: intervals 1, 3, then the last one × 1.2 (at least a day longer), and ease −0.15 (not below 1.3). All, Favorites and the mark buttons are unchanged |
 | Sync | `Rating` is not sent; only the resulting card, so the server needs no change |
 
-## 31. Open questions
+## 31. Kanji in Your progress (Phase 24)
+
+| Concern | Choice |
+|---|---|
+| Storage | Each kanji quiz answer (practice too) is a `ReviewEvent` with id `kanji:<kanji>` (`history::kanji_event_id`) and mode `choice`, plus a count in today's review log. It rides the same history: sync, backups, the 5,000 cap |
+| Why not a new mode | A new `QuizMode` would break older app versions reading the synced history. With the id prefix the server needs no change; older versions see an answer for a word they don't have, which only nudges their overall share right |
+| Word figures | Your progress tiles, the two-week chart, missed most, and every Stats figure except Kanji count word answers only |
+| Kanji figures | Your progress: kanji answers and share right over 30 days, the 5 kanji missed most. Stats: all-time share right and up to 10 hardest kanji (at least 3 answers) |
+| Streak | Days with any answer, words or kanji |
+
+## 32. Open questions
 
 None blocking. Decisions are recorded in §1.1.

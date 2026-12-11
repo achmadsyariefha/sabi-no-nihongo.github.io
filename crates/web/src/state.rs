@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use sabi_core::activity::{self, DayCounts};
 use sabi_core::backup::{self, Extras, Restored};
 use sabi_core::history::{self, ReviewEvent};
+use sabi_core::quiz::QuizMode;
 use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
@@ -278,6 +279,15 @@ impl AppState {
         self.review_log.update(|log| activity::record_review(log, day));
         let mode = self.review.with_untracked(|r| r.mode);
         let event = ReviewEvent { at: clock::now_ms(), id: id.to_owned(), correct, mode };
+        self.history.update(|h| history::record(h, event));
+    }
+
+    /// Counts a kanji quiz answer in today's review log and the history
+    /// (Phase 24), where it syncs and is backed up like a word answer.
+    pub fn record_kanji_answer(self, kanji: char, correct: bool) {
+        let day = self.today.get_untracked();
+        self.review_log.update(|log| activity::record_review(log, day));
+        let event = ReviewEvent { at: clock::now_ms(), id: history::kanji_event_id(kanji), correct, mode: QuizMode::Choice };
         self.history.update(|h| history::record(h, event));
     }
 

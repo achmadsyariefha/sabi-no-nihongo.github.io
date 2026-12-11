@@ -159,6 +159,43 @@ pub fn ReviewStatsPanel() -> impl IntoView {
         }
     };
 
+    // Kanji quiz answers, kept apart from the word figures (Phase 24).
+    let kanji = move || {
+        let (n, pct, list) = stats.with(|s| (s.kanji_reviewed_30, s.kanji_accuracy_30, s.kanji_missed.clone()));
+        (n > 0).then(|| {
+            view! {
+                <div class=TILE>
+                    <div class="flex items-baseline justify-between gap-3">
+                        <p class=LABEL>"Kanji quiz (30 days)"</p>
+                        <p class="text-xs text-zinc-500 dark:text-dim-400">
+                            <b class="text-base text-zinc-900 dark:text-white">{pct.map_or_else(|| "–".to_owned(), |p| format!("{p}%"))}</b>
+                            {format!(" right · {n} answer{}", if n == 1 { "" } else { "s" })}
+                        </p>
+                    </div>
+                    {(!list.is_empty())
+                        .then(|| {
+                            view! {
+                                <p class="mt-2 text-xs text-zinc-500 dark:text-dim-400 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                                    "Missed most:"
+                                    {list
+                                        .into_iter()
+                                        .map(|m| {
+                                            view! {
+                                                <span>
+                                                    <span class="font-jp text-base font-semibold text-zinc-900 dark:text-white">{m.id}</span>
+                                                    <span class="ml-1 text-rose-600 dark:text-rose-400">{format!("{}/{}", m.wrong, m.total)}</span>
+                                                </span>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </p>
+                            }
+                        })}
+                </div>
+            }
+        })
+    };
+
     let missed = move || {
         let list = stats.with(|s| s.most_missed.clone());
         (!list.is_empty()).then(|| {
@@ -208,6 +245,7 @@ pub fn ReviewStatsPanel() -> impl IntoView {
                 {memory}
             </div>
             {missed}
+            {kanji}
         </section>
     }
 }
