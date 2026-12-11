@@ -363,6 +363,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **17 — Kanji practice** | The JLPT tab becomes **Study**, with **JLPT words** and **Kanji**: your kanji, their details and the words using them, and a meaning/reading quiz (see §24) |
 | **18 — Daily reminders** | An optional daily notification at a chosen time when today's goal isn't met or cards are due (see §25) |
 | **19 — Typing in Fill blank** | Fill blank can be answered by typing; Build splits long kana stretches at particles (see §26) |
+| **20 — Kanji in spaced repetition** | Each kanji gets its own SM-2 schedule; the kanji quiz asks due kanji first and shows due/learned counts (see §27) |
 
 ---
 
@@ -557,7 +558,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Your kanji | `kanji::your_kanji(entries, list)`: kanji in the saved words that the kanji list knows, each with the ids of the words using it; most used in your words first, then most common. The kanji list loads with the dictionary when the view opens |
 | Details | Tap a kanji: meanings, on and kun readings, strokes, grade, frequency rank, and your words with it |
 | Quiz | **Quiz me**: a random kanji of yours, alternately its meaning (`short_meaning`: first two meanings, without "radical" notes or "10**16") or its reading (`short_reading`: first on and kun, okurigana in brackets). Wrong options from your other kanji, plus the 30 most common when you have fewer than 8. Score kept for the session only; not part of SRS or the review history |
-| Not done | Kanji SRS, stroke order, writing practice |
+| Not done | Stroke order, writing practice. (Kanji SRS came in Phase 20, §27) |
 
 ## 25. Daily reminders (Phase 18)
 
@@ -578,6 +579,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Splitting | `sentence::pieces` also splits after 、, after を, and after は が に で も へ と when that particle directly follows a kanji or katakana word and at least two more kana come next. It doesn't split before る り れ ろ ら っ (上がる, 広がって) or after で before き け る れ ろ た て (できる, 茹でる). In the shipped sentences this raises those Build can use (3–6 pieces, ≤40 characters) from 24,413 to 26,124 of 28,206 |
 | Not done | Splitting all-hiragana sentences without particles; hints for typed answers |
 
-## 27. Open questions
+## 27. Kanji in spaced repetition (Phase 20)
+
+| Concern | Choice |
+|---|---|
+| Schedule | `kanji::KanjiSchedule`: an SM-2 `Schedule` keyed by the kanji itself, same rules as words (`SrsCard::review`). Stored per device in `sabi.kanjiSrs.v1`; not synced. Kanji that drop out of your words keep their schedule, so it comes back if the word is added again |
+| Quiz order | `kanji::due_kanji`: kanji due now first (reviews before new, oldest due first; new ones most used first), then ones coming back later today (a failed kanji returns in 10 minutes). The same kanji isn't asked twice in a row while another is due. Each answer passes or fails that kanji's card |
+| Caught up | With nothing due, the quiz says so and offers **Practise anyway**: random kanji, labelled "Extra practice · schedule unchanged", that don't touch the schedule |
+| Progress | `kanji::progress`: new, learning, learned (gap ≥ 21 days, as for words) and due today, shown above the kanji grid |
+| Backup | Full backups gain `kanjiSrs`; `backup::merge_kanji_srs` keeps whichever card was reviewed later. Older files import without it. **Delete all data** clears it |
+| Not done | Syncing the kanji schedule between devices; kanji in **Your progress** on the Review page |
+
+## 28. Open questions
 
 None blocking. Decisions are recorded in §1.1.

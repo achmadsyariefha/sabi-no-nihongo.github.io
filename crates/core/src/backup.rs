@@ -3,7 +3,8 @@
 //!
 //! The file is an object, `{"format": "sabi-no-nihongo-backup", "version": 2,
 //! "entries": [...], "srs": {...}, "history": [...], "customTags": [...],
-//! "reviewLog": {...}}`. Older backups (a plain list of words) still import;
+//! "reviewLog": {...}, "kanjiSrs": {...}}` (the kanji schedule came in
+//! Phase 20; files without it still import). Older backups (a plain list of words) still import;
 //! see [`crate::import::parse`]. Restoring only adds: nothing local is
 //! deleted, and where both sides have something the newer one is kept.
 
@@ -29,11 +30,17 @@ pub struct Extras {
     pub history: Vec<ReviewEvent>,
     pub custom_tags: Vec<String>,
     pub review_log: DayCounts,
+    /// Kanji schedules, by kanji (Phase 20).
+    pub kanji_srs: Schedule,
 }
 
 impl Extras {
     pub fn is_empty(&self) -> bool {
-        self.srs.is_empty() && self.history.is_empty() && self.custom_tags.is_empty() && self.review_log.is_empty()
+        self.srs.is_empty()
+            && self.history.is_empty()
+            && self.custom_tags.is_empty()
+            && self.review_log.is_empty()
+            && self.kanji_srs.is_empty()
     }
 }
 
@@ -48,6 +55,7 @@ struct File<'a> {
     history: &'a [ReviewEvent],
     custom_tags: &'a [String],
     review_log: &'a DayCounts,
+    kanji_srs: &'a Schedule,
 }
 
 /// Pretty JSON for a full backup. Only schedule cards of the given words are
@@ -64,6 +72,7 @@ pub fn to_json(entries: &[DailyEntry], extras: &Extras, exported_at: i64) -> Str
         history: &extras.history,
         custom_tags: &extras.custom_tags,
         review_log: &extras.review_log,
+        kanji_srs: &extras.kanji_srs,
     };
     serde_json::to_string_pretty(&file).expect("backups always serialize")
 }
@@ -74,13 +83,17 @@ pub fn extras_from(map: &Map<String, Value>) -> Extras {
     fn each<T: DeserializeOwned>(v: Option<&Value>) -> Vec<T> {
         v.and_then(Value::as_array).map(|items| items.iter().filter_map(|i| T::deserialize(i).ok()).collect()).unwrap_or_default()
     }
-    let srs = map
-        .get("srs")
-        .and_then(Value::as_object)
-        .map(|cards| {
-            cards.iter().filter_map(|(id, card)| Some((id.clone(), serde_json::from_value(card.clone()).ok()?))).collect()
-        })
-        .unwrap_or_default();
+    let schedule = |key: &str| -> Schedule {
+        map.get(key)
+            .and_then(Value::as_object)
+            .map(|cards| {
+                cards.iter().filter_map(|(id, card)| Some((id.clone(), serde_json::from_value(card.clone()).ok()?))).collect()
+            })
+            .unwrap_or_default()
+    };
+    let srs = schedule("srs");
+    let mut kanji_srs = schedule("kanjiSrs");
+    kanji_srs.retain(|k, _| k.chars().count() == 1 && k.chars().all(crate::kanji::is_kanji));
     let mut history: Vec<ReviewEvent> = each(map.get("history"));
     history.retain(|e| !e.id.is_empty());
     history.sort_by_key(|e| e.at);
@@ -95,7 +108,7 @@ pub fn extras_from(map: &Map<String, Value>) -> Extras {
                 .collect()
         })
         .unwrap_or_default();
-    Extras { srs, history, custom_tags: tags::normalize_all(&raw_tags), review_log }
+    Extras { srs, history, custom_tags: tags::normalize_all(&raw_tags), review_log, kanji_srs }
 }
 
 /// What restoring the extras changed.
@@ -107,6 +120,24 @@ pub struct Restored {
     pub answers: usize,
     /// The earliest of those answers, so sync can send them.
     pub earliest_answer: Option<i64>,
+    /// Kanji schedules taken from the backup.
+    pub kanji: usize,
+}
+
+/// Takes the backup's kanji schedule for each kanji unless the local one was
+/// reviewed later. Kanji no longer in your words are kept too, so they come
+/// back with their history if the word is added again.
+pub fn merge_kanji_srs(local: &mut Schedule, incoming: &Schedule) -> usize {
+    let reviewed = |c: &crate::srs::SrsCard| c.last_reviewed_at.unwrap_or(0);
+    let mut taken = 0;
+    for (k, card) in incoming {
+        if local.get(k).is_some_and(|c| reviewed(c) >= reviewed(card)) {
+            continue;
+        }
+        local.insert(k.clone(), card.clone());
+        taken += 1;
+    }
+    taken
 }
 
 /// Takes the backup's card for each word in `entries` unless the local card
@@ -179,6 +210,7 @@ mod tests {
             history: vec![answer(10, "猫"), answer(20, "犬")],
             custom_tags: vec!["JLPT".into()],
             review_log: [("2026-12-01".parse().unwrap(), 3)].into(),
+            kanji_srs: [("猫".to_owned(), card(100))].into(),
         }
     }
 
@@ -201,13 +233,24 @@ mod tests {
             "srs":{"a":{"interval":1,"dueAt":5},"b":"nonsense"},
             "history":[{"at":1,"id":"a","correct":true},{"oops":1},{"at":2,"id":"","correct":true}],
             "customTags":["#Food", 3],
-            "reviewLog":{"2026-12-01":2,"not a day":5,"2026-12-02":-1}}"##;
+            "reviewLog":{"2026-12-01":2,"not a day":5,"2026-12-02":-1},
+            "kanjiSrs":{"猫":{"interval":1,"dueAt":5},"ab":{"interval":1},"x":{"interval":1}}}"##;
         let got = crate::import::parse(text, 0).unwrap();
         assert_eq!(got.entries.len(), 1);
         assert_eq!(got.extras.srs.len(), 1);
         assert_eq!(got.extras.history.len(), 1);
         assert_eq!(got.extras.custom_tags, vec!["Food"]);
         assert_eq!(got.extras.review_log.len(), 1);
+        assert_eq!(got.extras.kanji_srs.keys().collect::<Vec<_>>(), ["猫"], "only single kanji");
+    }
+
+    #[test]
+    fn newer_kanji_card_wins() {
+        let mut local: Schedule = [("猫".to_owned(), card(500)), ("犬".to_owned(), card(50))].into();
+        let incoming: Schedule = [("猫".to_owned(), card(100)), ("犬".to_owned(), card(100)), ("食".to_owned(), card(1))].into();
+        assert_eq!(merge_kanji_srs(&mut local, &incoming), 2, "犬 (newer) and 食 (new); not 猫 (older)");
+        assert_eq!(local["猫"].last_reviewed_at, Some(500));
+        assert_eq!(local["犬"].last_reviewed_at, Some(100));
     }
 
     #[test]

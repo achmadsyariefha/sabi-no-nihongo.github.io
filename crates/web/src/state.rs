@@ -22,6 +22,7 @@ const REVIEW_LOG_KEY: &str = "sabi.reviewLog.v1";
 const REVIEW_SESSION_KEY: &str = "sabi.reviewSession.v1";
 const SRS_KEY: &str = "sabi.srs.v1";
 const HISTORY_KEY: &str = "sabi.reviewHistory.v1";
+const KANJI_SRS_KEY: &str = "sabi.kanjiSrs.v1";
 
 #[derive(Clone, Copy)]
 pub struct AppState {
@@ -47,6 +48,8 @@ pub struct AppState {
     pub backup_open: RwSignal<bool>,
     /// SM-2 schedule per word id.
     pub srs: RwSignal<Schedule>,
+    /// SM-2 schedule per kanji (Phase 20); kept on this device and in backups.
+    pub kanji_srs: RwSignal<Schedule>,
     /// Words due by the end of today.
     pub due_count: Memo<usize>,
     /// Bumped to fire confetti.
@@ -105,6 +108,14 @@ impl AppState {
         entries.with_untracked(|list| srs::prune(&mut schedule, list));
         let srs_signal = RwSignal::new(schedule);
         Effect::new(move |_| srs_signal.with(|s| storage::save(SRS_KEY, s)));
+        let kanji_srs = RwSignal::new(storage::load_map::<sabi_core::srs::SrsCard>(KANJI_SRS_KEY));
+        Effect::new(move |prev: Option<()>| {
+            kanji_srs.with(|s| {
+                if prev.is_some() {
+                    storage::save(KANJI_SRS_KEY, s);
+                }
+            });
+        });
         let due_count = Memo::new(move |_| {
             let cutoff = clock::start_of_day_ms(today.get().next());
             entries.with(|list| srs_signal.with(|s| srs::due_count(list, s, cutoff)))
@@ -124,6 +135,7 @@ impl AppState {
         Self { settings, is_dark, entries, custom_tags, editing: RwSignal::new(None), today, stats, review_log, history, review,
             backup_open: RwSignal::new(false),
             srs: srs_signal,
+            kanji_srs,
             due_count,
             celebrate: RwSignal::new(0),
             sync: SyncSignals::load(),
@@ -307,6 +319,13 @@ impl AppState {
         if !extras.review_log.is_empty() {
             self.review_log.update(|log| backup::merge_review_log(log, &extras.review_log));
         }
+        if !extras.kanji_srs.is_empty() {
+            let mut kanji = self.kanji_srs.get_untracked();
+            restored.kanji = backup::merge_kanji_srs(&mut kanji, &extras.kanji_srs);
+            if restored.kanji > 0 {
+                self.kanji_srs.set(kanji);
+            }
+        }
         restored
     }
 
@@ -317,6 +336,7 @@ impl AppState {
             history: self.history.get_untracked(),
             custom_tags: self.custom_tags.get_untracked(),
             review_log: self.review_log.get_untracked(),
+            kanji_srs: self.kanji_srs.get_untracked(),
         }
     }
 
@@ -331,7 +351,8 @@ impl AppState {
         self.review_log.set(DayCounts::new());
         self.history.set(Vec::new());
         self.srs.set(Schedule::new());
-        for key in [ENTRIES_KEY, CUSTOM_TAGS_KEY, REVIEW_LOG_KEY, SRS_KEY, HISTORY_KEY] {
+        self.kanji_srs.set(Schedule::new());
+        for key in [ENTRIES_KEY, CUSTOM_TAGS_KEY, REVIEW_LOG_KEY, SRS_KEY, HISTORY_KEY, KANJI_SRS_KEY] {
             storage::remove(&format!("{key}.backup"));
         }
     }
