@@ -366,6 +366,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **20 — Kanji in spaced repetition** | Each kanji gets its own SM-2 schedule; the kanji quiz asks due kanji first and shows due/learned counts (see §27) |
 | **21 — Sync the kanji schedule** | Kanji cards travel with sync (`kanji_reviews` table, `core::sync::outgoing_kanji` / `apply_kanji`), newest review wins (see §28) |
 | **22 — Stats page** | `/stats`: totals, words per month, accuracy by quiz mode and JLPT level, kanji progress, hardest words (`core::stats`) (see §29) |
+| **23 — Hints for typed answers** | **Hint** in Type reading and typed Fill blank: first kana, then length (`quiz::hint`); a hinted right answer in Due is `Rating::Hard` (see §30) |
 
 ---
 
@@ -611,6 +612,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Kanji | `kanji::progress` over your kanji. The kanji list loads only for someone who has a kanji schedule (they used the quiz, so it's cached); others see a pointer to Study → Kanji |
 | Limits | Answers come from the review history, which keeps the newest 5,000 |
 
-## 30. Open questions
+## 30. Hints for typed answers (Phase 23)
+
+| Concern | Choice |
+|---|---|
+| Where | Type reading, and Fill blank when set to Type. Not in the pick-from-four modes, where a hint would give the answer away |
+| What it spells | `quiz::hint_answer`: the first saved reading as written (きれい from きれい、キレイ); a kana word with no reading is its own answer; Fill blank falls back to the word itself. No Hint button when there is nothing to spell |
+| Steps | `quiz::hint(answer, level)`, at most `MAX_HINTS` = 2: the first character (た…), then its length too (た○○). A one-character answer shows ○ first |
+| Scoring | Right after a hint: "Right, with a hint", recorded as right in the history. In Due it is `Rating::Hard`: intervals 1, 3, then the last one × 1.2 (at least a day longer), and ease −0.15 (not below 1.3). All, Favorites and the mark buttons are unchanged |
+| Sync | `Rating` is not sent; only the resulting card, so the server needs no change |
+
+## 31. Open questions
 
 None blocking. Decisions are recorded in §1.1.

@@ -116,6 +116,42 @@ pub fn reading_answers(entry: &DailyEntry) -> Vec<String> {
     answers
 }
 
+/// Hints a typed answer can give before you give up (Phase 23).
+pub const MAX_HINTS: u8 = 2;
+
+/// What a hint spells out for `entry`: its first saved reading as written,
+/// or the word itself when it has no reading. With `word_fallback` off, a
+/// card with no reading and kanji in its word has nothing to hint.
+pub fn hint_answer(entry: &DailyEntry, word_fallback: bool) -> Option<String> {
+    let reading = entry
+        .reading
+        .split(['、', ',', '，', ';', '；', '/', '／'])
+        .map(str::trim)
+        .find(|r| !r.is_empty());
+    if let Some(r) = reading {
+        return Some(r.to_owned());
+    }
+    let word = entry.japanese.trim();
+    let kana = !word.is_empty() && word.chars().all(|c| is_kana(c) || c.is_whitespace());
+    (kana || (word_fallback && !word.is_empty())).then(|| word.to_owned())
+}
+
+/// The hint after `level` presses: 1 shows the first character, 2 also
+/// shows how long the answer is (た…, then た○○). A one-character answer
+/// shows its length first. `None` before any press.
+pub fn hint(answer: &str, level: u8) -> Option<String> {
+    let chars: Vec<char> = answer.chars().filter(|c| !c.is_whitespace()).collect();
+    let first = *chars.first()?;
+    let rest = "○".repeat(chars.len() - 1);
+    match (level, chars.len()) {
+        (0, _) => None,
+        (1, 1) => Some("○".to_owned()),
+        (_, 1) => Some(first.to_string()),
+        (1, _) => Some(format!("{first}…")),
+        _ => Some(format!("{first}{rest}")),
+    }
+}
+
 /// Whether `typed` (kana or romaji) is one of the card's readings. `None`
 /// when the card has no reading to check or nothing was typed.
 pub fn check_reading(entry: &DailyEntry, typed: &str) -> Option<bool> {
@@ -190,6 +226,26 @@ pub fn meaning_choices(card: &DailyEntry, pool: &[DailyEntry], mut rand_below: i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hints_show_first_kana_then_length() {
+        assert_eq!(hint("たべる", 0), None);
+        assert_eq!(hint("たべる", 1).as_deref(), Some("た…"));
+        assert_eq!(hint("たべる", 2).as_deref(), Some("た○○"));
+        assert_eq!(hint("たべる", 5).as_deref(), Some("た○○"));
+        assert_eq!(hint("め", 1).as_deref(), Some("○"));
+        assert_eq!(hint("め", 2).as_deref(), Some("め"));
+        assert_eq!(hint("", 1), None);
+    }
+
+    #[test]
+    fn hint_answer_uses_the_first_reading() {
+        let e = |jp: &str, rd: &str| card("x", jp, rd, "t");
+        assert_eq!(hint_answer(&e("綺麗", " きれい、キレイ"), false).as_deref(), Some("きれい"));
+        assert_eq!(hint_answer(&e("コーヒー", ""), false).as_deref(), Some("コーヒー"));
+        assert_eq!(hint_answer(&e("猫", ""), false), None);
+        assert_eq!(hint_answer(&e("猫", ""), true).as_deref(), Some("猫"));
+    }
     use crate::model::EntryDraft;
 
     fn card(id: &str, japanese: &str, reading: &str, translation: &str) -> DailyEntry {

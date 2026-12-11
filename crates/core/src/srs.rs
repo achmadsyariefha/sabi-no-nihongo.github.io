@@ -14,10 +14,16 @@ pub const RELEARN_MS: i64 = 10 * 60 * 1000;
 pub const START_EASE: f64 = 2.5;
 pub const MIN_EASE: f64 = 1.3;
 pub const FAIL_EASE_PENALTY: f64 = 0.2;
+/// Ease lost on a pass that needed a hint (Phase 23).
+pub const HARD_EASE_PENALTY: f64 = 0.15;
+/// How much a hinted pass stretches the interval, instead of the ease.
+pub const HARD_GROWTH: f64 = 1.2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rating {
     Pass,
+    /// Right, but only after a hint: a shorter step than Pass.
+    Hard,
     Fail,
 }
 
@@ -60,6 +66,16 @@ impl SrsCard {
                     2 => 6,
                     _ => (f64::from(self.interval) * self.ease).round() as u32,
                 };
+                next.due_at = now_ms + i64::from(next.interval) * DAY_MS;
+            }
+            Rating::Hard => {
+                next.repetitions += 1;
+                next.interval = match next.repetitions {
+                    1 => 1,
+                    2 => 3,
+                    _ => ((f64::from(self.interval) * HARD_GROWTH).round() as u32).max(self.interval + 1),
+                };
+                next.ease = (self.ease - HARD_EASE_PENALTY).max(MIN_EASE);
                 next.due_at = now_ms + i64::from(next.interval) * DAY_MS;
             }
         }
@@ -110,6 +126,24 @@ pub fn prune(schedule: &mut Schedule, entries: &[DailyEntry]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hard_is_a_shorter_step_than_pass() {
+        let start = SrsCard::default();
+        let one = start.review(Rating::Hard, 0);
+        assert_eq!((one.repetitions, one.interval), (1, 1));
+        assert!((one.ease - (START_EASE - HARD_EASE_PENALTY)).abs() < 1e-9);
+        assert_eq!(one.review(Rating::Hard, 0).interval, 3);
+        let pass = start.review(Rating::Pass, 0).review(Rating::Pass, 0);
+        assert_eq!(pass.interval, 6);
+        assert_eq!(pass.review(Rating::Hard, 0).interval, 7, "6 x 1.2, rounded");
+        assert_eq!(pass.review(Rating::Pass, 0).interval, 15);
+        let low = SrsCard { interval: 2, ease: MIN_EASE, repetitions: 3, ..SrsCard::default() };
+        let next = low.review(Rating::Hard, 0);
+        assert_eq!(next.interval, 3, "always at least a day longer");
+        assert!((next.ease - MIN_EASE).abs() < 1e-9);
+        assert_eq!(next.lapses, 0);
+    }
     use crate::model::EntryDraft;
 
     const NOW: i64 = 1_800_000_000_000;
