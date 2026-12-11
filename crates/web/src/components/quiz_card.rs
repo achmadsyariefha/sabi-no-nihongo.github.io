@@ -1,10 +1,12 @@
-//! A card in the "Type the reading" and "Pick the meaning" review modes.
-//! The page decides what is right; this shows the question and the result.
+//! A card in the review modes the app grades: "Type the reading", "Pick
+//! the meaning", "Fill the blank" and "Build the sentence". The page decides
+//! what is right; this shows the question and the result.
 
 use leptos::html::{Button, Input};
 use leptos::prelude::*;
 use sabi_core::DailyEntry;
 use sabi_core::quiz::{Choice, QuizMode};
+use sabi_core::sentence::{BuildSentence, FillBlank};
 
 use crate::components::icon::{Icon, IconName};
 use crate::components::jlpt_badge::JlptBadge;
@@ -18,6 +20,13 @@ pub fn QuizCard(
     mode: QuizMode,
     /// The question in "Pick the meaning" mode.
     choice: Option<Choice>,
+    /// The question in "Fill the blank" mode.
+    fill: Option<FillBlank>,
+    /// The question in "Build the sentence" mode.
+    sentence: Option<BuildSentence>,
+    /// Pieces picked so far in "Build the sentence".
+    order: RwSignal<Vec<usize>>,
+    on_check_order: Callback<()>,
     typed: RwSignal<String>,
     /// `Some(right)` once answered.
     result: RwSignal<Option<bool>>,
@@ -51,6 +60,55 @@ pub fn QuizCard(
     let answered = move || result.get().is_some();
     let reading = card.reading.clone();
     let show_reading_in_prompt = mode == QuizMode::Choice && !reading.is_empty();
+    // The sentence, its translation and its Tatoeba page, shown once answered.
+    let source = fill
+        .as_ref()
+        .map(|f| (format!("{}{}{}", f.before, f.hidden, f.after), f.english.clone(), f.example_url.clone()))
+        .or_else(|| sentence.as_ref().map(|b| (b.japanese.clone(), b.english.clone(), b.example_url.clone())));
+
+    let prompt = match (&fill, &sentence) {
+        (Some(f), _) => {
+            let hidden = f.hidden.clone();
+            view! {
+                <div class="text-center py-2 space-y-3">
+                    <p class="font-jp text-2xl sm:text-3xl leading-relaxed text-zinc-900 dark:text-white break-words" lang="ja">
+                        {f.before.clone()}
+                        <span class=move || {
+                            if answered() {
+                                "px-1 rounded-md bg-matcha-100 dark:bg-matcha-900/50 text-matcha-800 dark:text-matcha-200 font-bold"
+                            } else {
+                                "inline-block min-w-[3em] mx-0.5 border-b-2 border-sakura-400 text-transparent select-none"
+                            }
+                        }>{move || if answered() { hidden.clone() } else { "＿".repeat(2) }}</span>
+                        {f.after.clone()}
+                    </p>
+                    <p class="text-sm text-zinc-500 dark:text-dim-400">{f.english.clone()}</p>
+                    <p class="text-[11px] text-zinc-400 dark:text-dim-500">"Which of your words goes in the blank? (It may be in another form.)"</p>
+                </div>
+            }
+            .into_any()
+        }
+        (_, Some(b)) => view! {
+            <div class="text-center py-2 space-y-2">
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-dim-500">"Say this in Japanese"</p>
+                <p class="text-lg sm:text-xl font-medium text-zinc-900 dark:text-white">{b.english.clone()}</p>
+                <p class="text-xs text-zinc-500 dark:text-dim-400">
+                    "Uses " <span class="font-jp font-semibold">{card.japanese.clone()}</span>
+                </p>
+            </div>
+        }
+        .into_any(),
+        _ => view! {
+            <div class="text-center py-2">
+                <span class="block font-jp text-4xl sm:text-5xl font-bold text-zinc-900 dark:text-white tracking-wide break-words">
+                    {card.japanese.clone()}
+                </span>
+                {show_reading_in_prompt
+                    .then(|| view! { <span class="block mt-3 font-jp text-base font-medium text-sakura-600 dark:text-sakura-400">{reading}</span> })}
+            </div>
+        }
+        .into_any(),
+    };
 
     let question = match mode {
         QuizMode::TypeReading => view! {
@@ -98,36 +156,15 @@ pub fn QuizCard(
         .into_any(),
         QuizMode::Choice => {
             let Choice { options, answer } = choice.unwrap_or(Choice { options: Vec::new(), answer: 0 });
-            view! {
-                <ol class="w-full max-w-md mx-auto space-y-2" aria-label="Pick the meaning">
-                    {options
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, text)| {
-                            let class = move || {
-                                let look = match (result.get(), picked.get()) {
-                                    (None, _) => "border-zinc-200 dark:border-dim-700 text-zinc-800 dark:text-dim-100 hover:bg-zinc-50 dark:hover:bg-dim-800",
-                                    (Some(_), _) if i == answer => "border-matcha-400 bg-matcha-50 dark:bg-matcha-900/40 text-matcha-800 dark:text-matcha-200",
-                                    (Some(_), Some(p)) if p == i => "border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
-                                    _ => "border-zinc-200 dark:border-dim-800 text-zinc-400 dark:text-dim-500",
-                                };
-                                format!("{OPTION_BASE} {look}")
-                            };
-                            view! {
-                                <li>
-                                    <button type="button" class=class disabled=answered on:click=move |_| on_pick.run(i)>
-                                        <span class="shrink-0 w-5 h-5 rounded-md bg-zinc-100 dark:bg-dim-800 text-[11px] font-bold text-zinc-500 dark:text-dim-400 flex items-center justify-center">
-                                            {i + 1}
-                                        </span>
-                                        <span class="min-w-0">{text}</span>
-                                    </button>
-                                </li>
-                            }
-                        })
-                        .collect_view()}
-                </ol>
-            }
-            .into_any()
+            options_list(options, answer, false, "Pick the meaning", result, picked, on_pick).into_any()
+        }
+        QuizMode::FillBlank => {
+            let (options, answer) = fill.map(|f| (f.options, f.answer)).unwrap_or_default();
+            options_list(options, answer, true, "Pick the word", result, picked, on_pick).into_any()
+        }
+        QuizMode::BuildSentence => {
+            let pieces = sentence.map(|b| b.pieces).unwrap_or_default();
+            build_view(pieces, order, result, on_check_order, on_reveal).into_any()
         }
         QuizMode::Flashcards => ().into_any(),
     };
@@ -156,6 +193,17 @@ pub fn QuizCard(
                         {card.romaji.clone().filter(|r| !r.is_empty()).map(|r| view! { <span class="text-zinc-500 dark:text-dim-400">" · " {r}</span> })}
                     </p>
                     <p class="text-sm text-zinc-600 dark:text-dim-300">{card.translation.clone()}</p>
+                    {source.clone().map(|(japanese, english, url)| {
+                        view! {
+                            <div class="pt-2 mt-1 border-t border-black/5 dark:border-white/10">
+                                <p class="font-jp text-sm text-zinc-800 dark:text-dim-100" lang="ja">{japanese}</p>
+                                <p class="text-xs text-zinc-500 dark:text-dim-400">
+                                    {english} " · "
+                                    <a href=url target="_blank" rel="noopener noreferrer" class="underline hover:text-zinc-700 dark:hover:text-dim-200">"Tatoeba"</a>
+                                </p>
+                            </div>
+                        }
+                    })}
                 </div>
             })
         }
@@ -178,13 +226,7 @@ pub fn QuizCard(
                 </div>
                 {card.is_favorite.then(|| view! { <Icon name=IconName::Star class="w-4 h-4 fill-current text-amber-400" /> })}
             </div>
-            <div class="text-center py-2">
-                <span class="block font-jp text-4xl sm:text-5xl font-bold text-zinc-900 dark:text-white tracking-wide break-words">
-                    {card.japanese.clone()}
-                </span>
-                {show_reading_in_prompt
-                    .then(|| view! { <span class="block mt-3 font-jp text-base font-medium text-sakura-600 dark:text-sakura-400">{reading}</span> })}
-            </div>
+            {prompt}
             {question}
             {feedback}
             <Show when=answered>
@@ -201,5 +243,160 @@ pub fn QuizCard(
                 </div>
             </Show>
         </section>
+    }
+}
+
+/// Numbered options to pick one from: meanings, or Japanese words.
+fn options_list(
+    options: Vec<String>,
+    answer: usize,
+    japanese: bool,
+    label: &'static str,
+    result: RwSignal<Option<bool>>,
+    picked: RwSignal<Option<usize>>,
+    on_pick: Callback<usize>,
+) -> impl IntoView {
+    let answered = move || result.get().is_some();
+    let text_class = if japanese { "min-w-0 font-jp text-base" } else { "min-w-0" };
+    view! {
+        <ol class="w-full max-w-md mx-auto space-y-2" aria-label=label>
+            {options
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let class = move || {
+                        let look = match (result.get(), picked.get()) {
+                            (None, _) => "border-zinc-200 dark:border-dim-700 text-zinc-800 dark:text-dim-100 hover:bg-zinc-50 dark:hover:bg-dim-800",
+                            (Some(_), _) if i == answer => "border-matcha-400 bg-matcha-50 dark:bg-matcha-900/40 text-matcha-800 dark:text-matcha-200",
+                            (Some(_), Some(p)) if p == i => "border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
+                            _ => "border-zinc-200 dark:border-dim-800 text-zinc-400 dark:text-dim-500",
+                        };
+                        format!("{OPTION_BASE} {look}")
+                    };
+                    view! {
+                        <li>
+                            <button type="button" class=class disabled=answered on:click=move |_| on_pick.run(i)>
+                                <span class="shrink-0 w-5 h-5 rounded-md bg-zinc-100 dark:bg-dim-800 text-[11px] font-bold text-zinc-500 dark:text-dim-400 flex items-center justify-center">
+                                    {i + 1}
+                                </span>
+                                <span class=text_class>{text}</span>
+                            </button>
+                        </li>
+                    }
+                })
+                .collect_view()}
+        </ol>
+    }
+}
+
+const PIECE: &str = "px-3 py-2 rounded-xl border font-jp text-base transition-colors";
+
+/// "Build the sentence": the pieces picked so far (tap one to put it back),
+/// the pieces left, and Check / Don't know.
+fn build_view(
+    pieces: Vec<String>,
+    order: RwSignal<Vec<usize>>,
+    result: RwSignal<Option<bool>>,
+    on_check: Callback<()>,
+    on_reveal: Callback<()>,
+) -> impl IntoView {
+    let answered = move || result.get().is_some();
+    let n = pieces.len();
+    let pieces = StoredValue::new(pieces);
+    let text = move |i: usize| pieces.with_value(|p| p[i].clone());
+    let chosen = move || {
+        let picked = order.get();
+        if picked.is_empty() {
+            return view! { <span class="text-xs text-zinc-400 dark:text-dim-500 self-center">"Tap the pieces in order"</span> }.into_any();
+        }
+        picked
+            .into_iter()
+            .enumerate()
+            .map(|(pos, i)| {
+                let look = match result.get() {
+                    None => "border-sakura-300 bg-sakura-50 dark:bg-sakura-950/30 text-zinc-900 dark:text-white hover:border-sakura-500",
+                    Some(true) => "border-matcha-400 bg-matcha-50 dark:bg-matcha-900/40 text-matcha-800 dark:text-matcha-200",
+                    Some(false) => "border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
+                };
+                view! {
+                    <button
+                        type="button"
+                        class=format!("{PIECE} {look}")
+                        lang="ja"
+                        aria-label=format!("Remove {}", text(i))
+                        disabled=answered
+                        on:click=move |_| order.update(|o| {
+                            o.remove(pos);
+                        })
+                    >
+                        {text(i)}
+                    </button>
+                }
+            })
+            .collect_view()
+            .into_any()
+    };
+    view! {
+        <div class="w-full max-w-lg mx-auto space-y-3">
+            <div
+                class="min-h-[3.25rem] flex flex-wrap gap-2 p-2 rounded-2xl border-2 border-dashed border-zinc-200 dark:border-dim-700"
+                aria-label="Your sentence"
+            >
+                {chosen}
+            </div>
+            <div class="flex flex-wrap justify-center gap-2" aria-label="Pieces">
+                {(0..n)
+                    .map(|i| {
+                        let used = move || order.with(|o| o.contains(&i));
+                        view! {
+                            <button
+                                type="button"
+                                class=move || {
+                                    format!(
+                                        "{PIECE} {}",
+                                        if used() {
+                                            "border-zinc-100 dark:border-dim-800 text-transparent bg-zinc-50 dark:bg-dim-900"
+                                        } else {
+                                            "border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-800 text-zinc-900 dark:text-white hover:border-zinc-400"
+                                        },
+                                    )
+                                }
+                                lang="ja"
+                                disabled=move || used() || answered()
+                                on:click=move |_| order.update(|o| o.push(i))
+                            >
+                                {text(i)}
+                            </button>
+                        }
+                    })
+                    .collect_view()}
+            </div>
+            <div class="flex justify-center gap-2">
+                <button
+                    type="button"
+                    class="px-4 py-2.5 rounded-xl bg-sakura-500 hover:bg-sakura-600 text-white text-xs font-bold disabled:opacity-40"
+                    disabled=move || answered() || order.with(|o| o.len() != n)
+                    on:click=move |_| on_check.run(())
+                >
+                    "Check"
+                </button>
+                <button
+                    type="button"
+                    class="px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
+                    disabled=move || answered() || order.with(Vec::is_empty)
+                    on:click=move |_| order.set(Vec::new())
+                >
+                    "Clear"
+                </button>
+                <button
+                    type="button"
+                    class="px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
+                    disabled=answered
+                    on:click=move |_| on_reveal.run(())
+                >
+                    "Don't know"
+                </button>
+            </div>
+        </div>
     }
 }
