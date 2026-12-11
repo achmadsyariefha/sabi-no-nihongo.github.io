@@ -74,9 +74,9 @@ pub fn ReviewPage() -> impl IntoView {
 
     // Rebuild the deck only when the words, filter or shuffle change
     // (or, for Due, the schedule).
-    let deck_key = Memo::new(move |_| session.with(|s| (s.filter, s.order.clone(), s.level)));
+    let deck_key = Memo::new(move |_| session.with(|s| (s.filter, s.order.clone(), s.level, s.list.clone())));
     let deck = Memo::new(move |_| {
-        let (filter, order, level) = deck_key.get();
+        let (filter, order, level, list) = deck_key.get();
         let mut cards: Vec<DailyEntry> = if filter == ReviewFilter::Due {
             let cutoff = clock::start_of_day_ms(state.today.get().next());
             let now = now_ms.get();
@@ -87,8 +87,12 @@ pub fn ReviewPage() -> impl IntoView {
         if level.is_some() {
             cards.retain(|c| state.level_of(c) == level);
         }
+        if let Some(list) = &list {
+            cards.retain(|c| sabi_core::lists::contains(c, list));
+        }
         cards
     });
+    let list_names = Memo::new(move |_| state.entries.with(|e| sabi_core::lists::counts(e)).into_iter().map(|(n, _)| n).collect::<Vec<_>>());
     // In Due mode the current card is always the head of the queue.
     let index = Memo::new(move |_| {
         let n = deck.with(Vec::len);
@@ -497,8 +501,37 @@ pub fn ReviewPage() -> impl IntoView {
                         .collect_view()}
                 </div>
             </Show>
+            <div class="ml-auto flex flex-wrap items-center gap-3">
+            <Show when=move || list_names.with(|n| !n.is_empty()) || session.with(|s| s.list.is_some())>
+                <label class="flex items-center gap-1.5">
+                    <span class="text-zinc-500 dark:text-dim-400 font-semibold">"List"</span>
+                    <select
+                        class="max-w-[10rem] rounded-lg border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 px-2 py-1 text-xs"
+                        aria-label="Only words in this list"
+                        on:change=move |ev| {
+                            let name = event_target_value(&ev);
+                            session.update(|s| s.set_list((!name.is_empty()).then_some(name)));
+                        }
+                    >
+                        <option value="" selected=move || session.with(|s| s.list.is_none())>
+                            "All words"
+                        </option>
+                        <For each=move || list_names.get() key=|n| n.clone() let:name>
+                            {
+                                let value = name.clone();
+                                let n = StoredValue::new(name.clone());
+                                view! {
+                                    <option value=value selected=move || n.with_value(|n| session.with(|s| s.list.as_ref() == Some(n)))>
+                                        {name}
+                                    </option>
+                                }
+                            }
+                        </For>
+                    </select>
+                </label>
+            </Show>
             <Show when=move || state.jlpt.with(Option::is_some)>
-                <label class="ml-auto flex items-center gap-1.5">
+                <label class="flex items-center gap-1.5">
                     <span class="text-zinc-500 dark:text-dim-400 font-semibold">"JLPT"</span>
                     <select
                         class="rounded-lg border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 px-2 py-1 text-xs"
@@ -524,6 +557,7 @@ pub fn ReviewPage() -> impl IntoView {
                     </select>
                 </label>
             </Show>
+            </div>
         </div>
     };
 
@@ -630,6 +664,25 @@ pub fn ReviewPage() -> impl IntoView {
 
     let main = move || {
         let n = deck.with(Vec::len);
+        if let Some(list) = session.with(|s| s.list.clone()).filter(|_| n == 0 && state.entries.with(|l| !l.is_empty())) {
+            let message = match filter() {
+                ReviewFilter::All => format!("The list {list} has no words at this level."),
+                ReviewFilter::Favorites => format!("None of your favorites are in the list {list}."),
+                ReviewFilter::Due => format!("None of the words due today are in the list {list}."),
+            };
+            return view! {
+                <EmptyState kanji="組" title=format!("Nothing to review in {list}") message=message>
+                    <button
+                        type="button"
+                        class="px-4 py-2 rounded-full bg-sakura-500 hover:bg-sakura-600 text-white text-sm font-semibold"
+                        on:click=move |_| session.update(|s| s.set_list(None))
+                    >
+                        "Review all words"
+                    </button>
+                </EmptyState>
+            }
+            .into_any();
+        }
         if let Some(level) = session.with(|s| s.level).filter(|_| n == 0 && state.entries.with(|l| !l.is_empty())) {
             let name = jlpt::label(level);
             let what = match filter() {
@@ -983,9 +1036,7 @@ fn Flashcard(
             </button>
             <div class="flex items-center justify-between gap-2 pt-3 border-t border-zinc-100 dark:border-dim-800 text-xs">
                 <ul class="flex flex-wrap gap-1">
-                    {card
-                        .tags
-                        .iter()
+                    {sabi_core::lists::plain_tags(&card.tags)
                         .map(|t| {
                             view! {
                                 <li class="text-[10px] px-2 py-0.5 rounded bg-zinc-100 dark:bg-dim-800 text-zinc-600 dark:text-dim-400">

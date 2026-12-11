@@ -1,6 +1,7 @@
 //! One journal entry, full size (Today) or compact (Vault).
 
 use leptos::prelude::*;
+use sabi_core::lists;
 use sabi_core::DailyEntry;
 
 use crate::components::icon::{Icon, IconName};
@@ -86,9 +87,18 @@ pub fn EntryCard(
     let tags = (!entry.tags.is_empty()).then(|| {
         view! {
             <ul class="flex flex-wrap gap-1.5">
-                {entry
-                    .tags
-                    .iter()
+                {lists::of(&entry)
+                    .into_iter()
+                    .map(|n| {
+                        view! {
+                            <li class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigoPaper-50 dark:bg-indigoPaper-900/40 text-indigoPaper-700 dark:text-indigoPaper-300">
+                                <Icon name=IconName::Layers class="w-3 h-3" />
+                                {n.to_owned()}
+                            </li>
+                        }
+                    })
+                    .collect_view()}
+                {lists::plain_tags(&entry.tags)
                     .map(|t| {
                         view! {
                             <li class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-zen-100 dark:bg-dim-800 text-zen-700 dark:text-dim-300">

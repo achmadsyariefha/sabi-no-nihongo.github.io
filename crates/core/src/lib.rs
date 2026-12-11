@@ -15,6 +15,7 @@ pub mod export;
 pub mod history;
 pub mod import;
 pub mod kanji;
+pub mod lists;
 pub mod model;
 pub mod proverbs;
 pub mod quiz;

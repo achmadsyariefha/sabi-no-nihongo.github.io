@@ -34,6 +34,9 @@ pub struct ReviewSession {
     /// Only words at this JLPT level (5 = N5), on top of the filter. Kept
     /// from day to day.
     pub level: Option<u8>,
+    /// Only words in this list (Phase 25), on top of the filter. Kept from
+    /// day to day.
+    pub list: Option<String>,
     /// Position in the deck. `deck.len()` means the summary is showing.
     pub current_index: usize,
     pub known: Vec<String>,
@@ -56,6 +59,7 @@ impl ReviewSession {
             filter: ReviewFilter::All,
             mode: QuizMode::Flashcards,
             level: None,
+            list: None,
             current_index: 0,
             known: Vec::new(),
             need_review: Vec::new(),
@@ -67,7 +71,11 @@ impl ReviewSession {
     /// The saved session if it is from `today`, otherwise a fresh one that
     /// keeps the filter and mode.
     pub fn for_today(self, today: DateKey) -> Self {
-        if self.date_key == today { self } else { Self { filter: self.filter, mode: self.mode, level: self.level, ..Self::new(today) } }
+        if self.date_key == today {
+            self
+        } else {
+            Self { filter: self.filter, mode: self.mode, level: self.level, list: self.list, ..Self::new(today) }
+        }
     }
 
     /// Cards to review today. See [`deck`].
@@ -91,6 +99,14 @@ impl ReviewSession {
     pub fn set_level(&mut self, level: Option<u8>) {
         if self.level != level {
             self.level = level;
+            self.current_index = 0;
+        }
+    }
+
+    /// Narrows the deck to one word list (or none); starts it from the top.
+    pub fn set_list(&mut self, list: Option<String>) {
+        if self.list != list {
+            self.list = list;
             self.current_index = 0;
         }
     }
@@ -139,7 +155,14 @@ impl ReviewSession {
 
     /// Clears today's marks and starts from the first card.
     pub fn restart(&mut self) {
-        *self = Self { filter: self.filter, mode: self.mode, level: self.level, order: std::mem::take(&mut self.order), ..Self::new(self.date_key) };
+        *self = Self {
+            filter: self.filter,
+            mode: self.mode,
+            level: self.level,
+            list: self.list.take(),
+            order: std::mem::take(&mut self.order),
+            ..Self::new(self.date_key)
+        };
     }
 }
 
@@ -222,6 +245,7 @@ mod tests {
         s.set_filter(ReviewFilter::Favorites);
         s.mode = QuizMode::Choice;
         s.set_level(Some(4));
+        s.set_list(Some("Lesson 3".into()));
         s.mark("a", Mark::Known, 3);
         let same = s.clone().for_today(d("2026-11-11"));
         assert_eq!(same, s);
@@ -230,6 +254,7 @@ mod tests {
         assert_eq!(next.filter, ReviewFilter::Favorites);
         assert_eq!(next.mode, QuizMode::Choice);
         assert_eq!(next.level, Some(4));
+        assert_eq!(next.list.as_deref(), Some("Lesson 3"));
         assert!(next.known.is_empty());
         assert_eq!(next.current_index, 0);
     }
