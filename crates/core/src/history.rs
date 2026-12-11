@@ -38,6 +38,21 @@ pub fn record(history: &mut Vec<ReviewEvent>, event: ReviewEvent) {
     }
 }
 
+/// Reviews per day: this device's log, or the answers in the history (which
+/// sync brings from other devices), whichever is higher for each day.
+pub fn review_days(log: &DayCounts, history: &[ReviewEvent], day_of: impl Fn(i64) -> DateKey) -> DayCounts {
+    let mut answers = DayCounts::new();
+    for e in history {
+        *answers.entry(day_of(e.at)).or_default() += 1;
+    }
+    let mut days = log.clone();
+    for (day, n) in answers {
+        let count = days.entry(day).or_default();
+        *count = (*count).max(n);
+    }
+    days
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DayStat {
     pub day: DateKey,
@@ -166,7 +181,8 @@ impl ReviewStats {
                 Some(_) => learning += 1,
             }
         }
-        let (streak, best_streak) = streaks(log, today);
+        // Days with a review here or, through sync, on another device.
+        let (streak, best_streak) = streaks(&review_days(log, history, &day_of), today);
 
         Self {
             days: series,
@@ -265,6 +281,17 @@ mod tests {
         let missed: Vec<(&str, u32, u32)> = s.most_missed.iter().map(|m| (m.id.as_str(), m.wrong, m.total)).collect();
         assert_eq!(missed, [("a", 2, 3), ("b", 1, 2)], "deleted words left out");
         assert_eq!((s.new, s.learning, s.mature), (1, 2, 1));
+    }
+
+    #[test]
+    fn answers_from_other_devices_count_toward_the_streak() {
+        // Reviewed here on the 10th only; synced answers from the 8th and 9th.
+        let history = vec![ev(7, "a", true), ev(8, "a", true), ev(9, "a", true)];
+        let log: DayCounts = [(d("2026-12-10"), 1)].into_iter().collect();
+        let s = ReviewStats::compute(&history, &log, &[], &Schedule::new(), d("2026-12-10"), 7, day_of);
+        assert_eq!((s.streak, s.best_streak), (3, 3));
+        let days = review_days(&log, &history, day_of);
+        assert_eq!(days.values().copied().collect::<Vec<_>>(), [1, 1, 1], "the 10th: one answer, one log entry");
     }
 
     #[test]

@@ -99,6 +99,7 @@ impl AppState {
         Effect::new(move |_| {
             self.entries.track();
             self.srs.track();
+            self.history.track();
             s.account.track();
             let ticket = s.generation.get_value() + 1;
             s.generation.set_value(ticket);
@@ -128,7 +129,8 @@ impl AppState {
         let req = self.entries.with_untracked(|list| {
             self.srs.with_untracked(|srs| self.sync.state.with_untracked(|st| sync::outgoing(list, srs, st, 0)))
         });
-        !(req.entries.is_empty() && req.deleted.is_empty() && req.srs.is_empty())
+        let answers = self.history.with_untracked(|h| self.sync.state.with_untracked(|st| h.iter().any(|e| e.at > st.history_sent)));
+        answers || !(req.entries.is_empty() && req.deleted.is_empty() && req.srs.is_empty())
     }
 
     /// Sends local changes and pulls remote ones. Does nothing when signed out.
@@ -141,19 +143,29 @@ impl AppState {
         }
         s.running.set(true);
         s.status.set(SyncStatus::Syncing);
-        let req = self.entries.with_untracked(|list| {
+        let mut req = self.entries.with_untracked(|list| {
             self.srs.with_untracked(|srs| s.state.with_untracked(|st| sync::outgoing(list, srs, st, clock::now_ms())))
         });
+        req.history = self.history.with_untracked(|h| s.state.with_untracked(|st| sync::outgoing_history(h, st)));
 
         spawn_local(async move {
             let result: Result<SyncResponse, ApiError> =
                 api::call(&account.server, "POST", "/sync", Some(&account.token), Some(&req)).await;
             match result {
-                Ok(res) => {
+                Ok(mut res) => {
                     let mut list = self.entries.get_untracked();
                     let mut srs = self.srs.get_untracked();
                     let before = (list.clone(), srs.clone());
-                    let next = s.state.with_untracked(|st| sync::apply(&mut list, &mut srs, st, res));
+                    let received = std::mem::take(&mut res.history);
+                    let mut next = s.state.with_untracked(|st| sync::apply(&mut list, &mut srs, st, res));
+                    let mut history = self.history.get_untracked();
+                    let had = received.len();
+                    next.history_sent =
+                        s.state.with_untracked(|st| sync::apply_history(&mut history, st, &req.history, received));
+                    // Only answers from other devices change the list.
+                    if had > 0 {
+                        self.history.set(history);
+                    }
                     if list != before.0 {
                         self.entries.set(list);
                     }

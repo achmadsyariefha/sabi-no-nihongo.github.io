@@ -6,11 +6,17 @@
 //! since the last sync, plus the server's copy of everything it was sent.
 //! Both sides keep whichever version has the newer timestamp
 //! (`updatedAt` for words, `lastReviewedAt` for cards).
+//!
+//! Review answers (`history`) are only ever added: each device sends the
+//! answers the server hasn't confirmed yet and gets back the ones other
+//! devices sent. An answer is known by its time and word, so one sent twice
+//! is stored once.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::history::{self, ReviewEvent};
 use crate::model::{self, DailyEntry};
 use crate::srs::{Schedule, SrsCard};
 
@@ -30,6 +36,8 @@ pub struct SyncRequest {
     pub entries: Vec<DailyEntry>,
     pub deleted: Vec<Deletion>,
     pub srs: BTreeMap<String, SrsCard>,
+    /// Review answers the server hasn't confirmed (see [`outgoing_history`]).
+    pub history: Vec<ReviewEvent>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -39,6 +47,8 @@ pub struct SyncResponse {
     pub entries: Vec<DailyEntry>,
     pub deleted: Vec<Deletion>,
     pub srs: BTreeMap<String, SrsCard>,
+    /// Answers other devices sent since the cursor.
+    pub history: Vec<ReviewEvent>,
 }
 
 /// What the server is known to have, as of the last sync.
@@ -50,6 +60,8 @@ pub struct SyncState {
     pub entries: BTreeMap<String, i64>,
     /// Word id → `lastReviewedAt` (0 if never) the server has.
     pub srs: BTreeMap<String, i64>,
+    /// Every answer up to this time (ms) is on the server.
+    pub history_sent: i64,
 }
 
 fn reviewed_at(card: &SrsCard) -> i64 {
@@ -73,6 +85,8 @@ pub fn outgoing(entries: &[DailyEntry], srs: &Schedule, state: &SyncState, now_m
             .filter(|(id, card)| local_ids.contains(id.as_str()) && state.srs.get(*id) != Some(&reviewed_at(card)))
             .map(|(id, card)| (id.clone(), card.clone()))
             .collect(),
+        // Filled in separately, from the answer history.
+        history: Vec::new(),
     }
 }
 
@@ -114,10 +128,51 @@ pub fn apply(entries: &mut Vec<DailyEntry>, srs: &mut Schedule, state: &SyncStat
     next
 }
 
+/// The answers given since the server last confirmed them.
+pub fn outgoing_history(history: &[ReviewEvent], state: &SyncState) -> Vec<ReviewEvent> {
+    history.iter().filter(|e| e.at > state.history_sent).cloned().collect()
+}
+
+fn key(e: &ReviewEvent) -> (i64, &str) {
+    (e.at, e.id.as_str())
+}
+
+/// Adds answers from other devices and returns the new `history_sent`.
+///
+/// `sent` is what the request carried. Answers given while it was in flight
+/// stay above the returned time, so they go out next time.
+pub fn apply_history(history: &mut Vec<ReviewEvent>, state: &SyncState, sent: &[ReviewEvent], received: Vec<ReviewEvent>) -> i64 {
+    let mut known: BTreeSet<(i64, String)> = history.iter().map(|e| (e.at, e.id.clone())).collect();
+    let confirmed: BTreeSet<(i64, &str)> = sent.iter().chain(&received).map(key).collect();
+    let mut sent_up_to = confirmed.iter().map(|k| k.0).max().unwrap_or(0).max(state.history_sent);
+    if let Some(waiting) =
+        history.iter().filter(|e| e.at > state.history_sent && !confirmed.contains(&key(e))).map(|e| e.at).min()
+    {
+        sent_up_to = sent_up_to.min(waiting - 1);
+    }
+
+    let mut added = false;
+    for e in received {
+        if known.insert((e.at, e.id.clone())) {
+            history.push(e);
+            added = true;
+        }
+    }
+    if added {
+        history.sort_by_key(|e| e.at);
+        if history.len() > history::MAX_EVENTS {
+            let extra = history.len() - history::MAX_EVENTS;
+            history.drain(..extra);
+        }
+    }
+    sent_up_to
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::EntryDraft;
+    use crate::quiz::QuizMode;
     use crate::srs::Rating;
 
     fn entry(id: &str, updated: i64) -> DailyEntry {
@@ -128,7 +183,44 @@ mod tests {
     }
 
     fn state(entries: &[(&str, i64)]) -> SyncState {
-        SyncState { cursor: 7, entries: entries.iter().map(|(id, t)| (id.to_string(), *t)).collect(), srs: BTreeMap::new() }
+        SyncState {
+            cursor: 7,
+            entries: entries.iter().map(|(id, t)| (id.to_string(), *t)).collect(),
+            srs: BTreeMap::new(),
+            history_sent: 0,
+        }
+    }
+
+    fn answer(at: i64, id: &str) -> ReviewEvent {
+        ReviewEvent { at, id: id.into(), correct: true, mode: QuizMode::Flashcards }
+    }
+
+    #[test]
+    fn history_sends_new_answers_and_merges_others() {
+        let mut mine = vec![answer(10, "a"), answer(20, "b")];
+        let st = SyncState::default();
+        let sent = outgoing_history(&mine, &st);
+        assert_eq!(sent.len(), 2, "first sync sends everything");
+
+        // Meanwhile: one more answer here; the server has one from a phone.
+        mine.push(answer(30, "a"));
+        let sent_up_to = apply_history(&mut mine, &st, &sent, vec![answer(25, "c"), answer(10, "a")]);
+        let times: Vec<i64> = mine.iter().map(|e| e.at).collect();
+        assert_eq!(times, [10, 20, 25, 30], "merged in order, the duplicate kept once");
+        assert_eq!(sent_up_to, 25, "the answer given meanwhile (30) still goes out");
+
+        let next = SyncState { history_sent: sent_up_to, ..st };
+        assert_eq!(outgoing_history(&mine, &next), [answer(30, "a")]);
+        let done = apply_history(&mut mine, &next, &[answer(30, "a")], Vec::new());
+        assert!(outgoing_history(&mine, &SyncState { history_sent: done, ..next }).is_empty());
+    }
+
+    #[test]
+    fn old_clients_and_servers_still_parse() {
+        let req: SyncRequest = serde_json::from_str(r#"{"cursor":3,"entries":[],"deleted":[],"srs":{}}"#).unwrap();
+        assert!(req.history.is_empty());
+        let st: SyncState = serde_json::from_str(r#"{"cursor":3,"entries":{},"srs":{}}"#).unwrap();
+        assert_eq!(st.history_sent, 0, "so the first sync after the update sends every answer");
     }
 
     #[test]
@@ -166,6 +258,7 @@ mod tests {
             entries: vec![entry("a", 5), entry("from-phone", 6)],
             deleted: vec![Deletion { id: "b".into(), deleted_at: 8 }],
             srs: BTreeMap::from([("a".to_string(), SrsCard::default().review(Rating::Pass, 9))]),
+            history: Vec::new(),
         };
         let next = apply(&mut list, &mut srs, &st, res);
         let ids: Vec<(&str, i64)> = list.iter().map(|e| (e.id.as_str(), e.updated_at)).collect();

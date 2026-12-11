@@ -200,6 +200,13 @@ impl AppState {
         self.record_answer(id, rating == Rating::Pass);
     }
 
+    /// Reviews per day on this device or, through sync, on others.
+    pub fn review_days(self) -> Signal<DayCounts> {
+        Signal::derive(move || {
+            self.review_log.with(|log| self.history.with(|h| history::review_days(log, h, clock::date_of)))
+        })
+    }
+
     /// Counts an answer in today's review log and the history.
     fn record_answer(self, id: &str, correct: bool) {
         let day = self.today.get_untracked();

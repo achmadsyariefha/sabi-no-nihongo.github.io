@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app, and vice versa |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11.
 
 ### 1.1 Decisions
 
@@ -112,7 +112,7 @@ sabi-no-nihongo.github.io/
     │       ├── review.rs      # daily flashcard session (known / need review)
     │       ├── srs.rs         # SM-2 scheduler (Phase 4, port of backend utils/srs.ts)
     │       ├── quiz.rs        # type-the-reading and multiple-choice checks (Phase 9)
-    │       ├── history.rs     # every review answer + ReviewStats (Phase 9)
+    │       ├── history.rs     # every review answer + ReviewStats (Phase 9; synced in 11)
     │       ├── import.rs      # normalize_imported_entries → (Vec<Entry>, skipped)
     │       ├── export.rs      # to_json, to_csv, to_anki_tsv
     │       ├── dict.rs        # offline word list: parse + search (Phase 6)
@@ -350,6 +350,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **8 — Smarter dictionary** | Lookup finds inflected forms (`core::deinflect`), reads romaji, and shows kanji details from KANJIDIC (`core::kanji`) (see §15) |
 | **9 — Learning extras** | Review can ask by typing the reading or picking the meaning (`core::quiz`); every answer is kept (`core::history`) for a "Your progress" panel: accuracy, review streak, two-week chart, schedule stages, words missed most (see §16) |
 | **10 — Example sentences** | Up to 3 Tatoeba sentences per dictionary word (`core::examples`, built by `dict-build examples`), shown under lookup results and usable as the entry's example (see §17) |
+| **11 — Synced review history** | Review answers travel with sync (`review_history` table, `core::sync::outgoing_history` / `apply_history`), so **Your progress**, the review streak and the reviewed-cards calendar match on every device (see §18) |
 
 ---
 
@@ -382,7 +383,7 @@ An optional sync server that replaces `japanese-daily-word-backend` (Express + P
 
 All routes live under `/api`, as in Express. Differences from Express: word ids are chosen by the client and unique per user (imported backups use ids like `"1"`); the daily goal never blocks a new word (it is a goal, not a limit); words take the web app's JSON shape (`exampleSentence`, ms timestamps).
 
-**Sync model:** the browser keeps `localStorage` as the working copy and remembers what the server last confirmed (`core::sync::SyncState`: a cursor plus each word's `updatedAt` and each card's `lastReviewedAt`). A sync sends everything that differs from that (including deletions, found as ids the server has but the browser no longer does) and receives every row changed since the cursor plus the server's copy of everything sent. Both sides keep the newer version: words by `updatedAt`, SM-2 cards by `lastReviewedAt`. Deleted words stay on the server as tombstones so other devices learn about them; a word edited after its deletion comes back. Every write bumps a `change_seq` sequence, which is the cursor. The browser syncs about two seconds after a change, on start, on focus, when back online, and every five minutes. Settings, custom tags and the daily review session stay per device. "Delete all data" signs out first, so it never empties the server.
+**Sync model:** the browser keeps `localStorage` as the working copy and remembers what the server last confirmed (`core::sync::SyncState`: a cursor plus each word's `updatedAt` and each card's `lastReviewedAt`). A sync sends everything that differs from that (including deletions, found as ids the server has but the browser no longer does) and receives every row changed since the cursor plus the server's copy of everything sent. Both sides keep the newer version: words by `updatedAt`, SM-2 cards by `lastReviewedAt`. Deleted words stay on the server as tombstones so other devices learn about them; a word edited after its deletion comes back. Every write bumps a `change_seq` sequence, which is the cursor. The browser syncs about two seconds after a change, on start, on focus, when back online, and every five minutes. Review answers are synced too (§18). Settings, custom tags and the daily review session stay per device. "Delete all data" signs out first, so it never empties the server.
 
 **Workspace addition:**
 
@@ -455,7 +456,7 @@ Flashcards rely on the learner being honest about "I remembered". Phase 9 adds t
 | Type the reading | The card shows the word only. `quiz::check_reading` accepts kana or romaji (`from_romaji`), any of several readings saved as `きれい、キレイ` or `きょう / こんにち`, katakana = hiragana, `ー` = the vowel, and either spelling of a long o/e (`ō` = おう or おお). "Don't know" counts as wrong. A word saved without a reading can still be asked if it is written in kana |
 | Pick the meaning | The card shows the word and reading; `quiz::meaning_choices` picks up to 3 other meanings from the learner's own words (distinct, case-insensitive) and puts the right one at a random place. Keys 1–4 pick, Enter moves on |
 | Fallback | A card that can't be asked that way (no reading for kanji; fewer than 2 words with meanings) is shown as a normal flashcard with a note saying why |
-| History | Each answer is a `ReviewEvent { at, id, correct, mode }` in `sabi.reviewHistory.v1`, newest last, capped at 5,000. Kept on this device only: not synced and not in backups (the SM-2 schedule, which is synced, is what decides what's due). "Delete all data" clears it |
+| History | Each answer is a `ReviewEvent { at, id, correct, mode }` in `sabi.reviewHistory.v1`, newest last, capped at 5,000. Not in backups. Synced since Phase 11 (§18); the SM-2 schedule, not the history, decides what's due. "Delete all data" clears it on the device (after signing out, so the server keeps its copy) |
 | Stats | `history::ReviewStats::compute`: right answers over 7 and 30 days, answers in 30 days, review streak and best (from the review log, so days before Phase 9 count; a streak stays alive until the end of the day after the last review), answers per day for 14 days (right vs missed), words by schedule stage (not started, learning, learned = gap of 21+ days) and the 5 words missed most in 30 days. Shown under the card as **Your progress** |
 
 ## 17. Example sentences (Phase 10)
@@ -470,6 +471,18 @@ A word is easier to remember in a sentence. Phase 10 offers real sentences from 
 | Loading | Separate from the word list and only on demand: the first time *Example sentences* is opened under a result. Then kept for the session (and by the service worker for offline use). Once loaded, words without sentences show no button |
 | Using one | *Use with this sentence* fills the word (as **Use** does) plus the form's example sentence and its translation; the example reading is left empty because Tatoeba has none. The form's example section opens when something fills it |
 
-## 18. Open questions
+## 18. Synced review history (Phase 11)
+
+Phase 9 kept answers on the device, so **Your progress** differed between a phone and a laptop. Phase 11 sends them through the sync server.
+
+| Concern | Choice |
+|---|---|
+| Model | Answers are only added, never edited or deleted one by one. An answer is identified by its time (ms) and word id: the same answer sent twice is stored once, two devices can't produce the same one in practice |
+| Protocol | `SyncRequest` and `SyncResponse` gain `history` (serde default, so older apps and servers still work). The browser sends answers newer than `SyncState.history_sent`; the server stores them, keeps the newest 5,000 per user like the browser, and returns answers added since the cursor, minus the ones just sent. `apply_history` merges them in time order and moves `history_sent` up to the newest answer confirmed, but never past an answer given while the request was in flight, so that one goes out next time. After the update, `history_sent` starts at 0 and the first sync sends every answer kept |
+| Server | Migration `0003_review_history.sql`: `review_history (user_id, at, entry_id, correct, mode, change_seq)`, primary key `(user_id, at, entry_id)`, deleted with the account. Inserted in one `UNNEST` query with `ON CONFLICT DO NOTHING`; its `change_seq` counts toward the sync cursor. Answers for deleted words stay, as they do locally |
+| Streak and calendar | The review streak and the **Cards reviewed** calendars use `history::review_days`: per day, this device's review log or the synced answers, whichever is higher. So a day reviewed on another device counts, and days logged before Phase 9 still count |
+| Not synced | The daily review session (which card you're on), settings and custom tags stay per device. Backup files still contain words only |
+
+## 19. Open questions
 
 None blocking. Decisions are recorded in §1.1.

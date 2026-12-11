@@ -4,7 +4,9 @@
 //! `updatedAt` is not older, and an SM-2 card only if its `lastReviewedAt`
 //! is not older. Every write bumps `change_seq` so sync can find it.
 
+use sabi_core::history::{MAX_EVENTS, ReviewEvent};
 use sabi_core::model::{DailyEntry, ExampleSentence};
+use sabi_core::quiz::QuizMode;
 use sabi_core::srs::SrsCard;
 use sabi_core::sync::Deletion;
 use serde::Serialize;
@@ -203,12 +205,68 @@ pub async fn all_cards(conn: &mut PgConnection, user: Uuid) -> ApiResult<sabi_co
     Ok(rows.into_iter().map(CardRow::into_card).collect())
 }
 
+#[derive(FromRow)]
+pub struct HistoryRow {
+    pub at: i64,
+    pub entry_id: String,
+    pub correct: bool,
+    pub mode: String,
+}
+
+pub const HISTORY_COLUMNS: &str = "at, entry_id, correct, mode";
+
+fn mode_name(mode: QuizMode) -> String {
+    serde_json::to_value(mode).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+impl HistoryRow {
+    pub fn into_event(self) -> ReviewEvent {
+        // A mode this server doesn't know (from a newer app) reads as the default.
+        let mode = serde_json::from_value(serde_json::Value::String(self.mode)).unwrap_or_default();
+        ReviewEvent { at: self.at, id: self.entry_id, correct: self.correct, mode }
+    }
+}
+
+/// Stores answers not stored yet, then keeps only the newest [`MAX_EVENTS`].
+pub async fn add_history(conn: &mut PgConnection, user: Uuid, events: &[ReviewEvent]) -> ApiResult<()> {
+    if events.is_empty() {
+        return Ok(());
+    }
+    let at: Vec<i64> = events.iter().map(|e| e.at).collect();
+    let ids: Vec<&str> = events.iter().map(|e| e.id.as_str()).collect();
+    let correct: Vec<bool> = events.iter().map(|e| e.correct).collect();
+    let modes: Vec<String> = events.iter().map(|e| mode_name(e.mode)).collect();
+    sqlx::query(
+        "INSERT INTO review_history (user_id, at, entry_id, correct, mode)
+         SELECT $1, * FROM UNNEST($2::BIGINT[], $3::TEXT[], $4::BOOLEAN[], $5::TEXT[])
+         ON CONFLICT (user_id, at, entry_id) DO NOTHING",
+    )
+    .bind(user)
+    .bind(&at)
+    .bind(&ids)
+    .bind(&correct)
+    .bind(&modes)
+    .execute(&mut *conn)
+    .await?;
+    let keep = i64::try_from(MAX_EVENTS).unwrap_or(i64::MAX) - 1;
+    sqlx::query(
+        "DELETE FROM review_history WHERE user_id = $1 AND at <
+             (SELECT at FROM review_history WHERE user_id = $1 ORDER BY at DESC OFFSET $2 LIMIT 1)",
+    )
+    .bind(user)
+    .bind(keep)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Highest change number for this user (the sync cursor).
 pub async fn cursor(conn: &mut PgConnection, user: Uuid) -> ApiResult<i64> {
     let (seq,): (i64,) = sqlx::query_as(
         "SELECT GREATEST(
              COALESCE((SELECT MAX(change_seq) FROM daily_entries WHERE user_id = $1), 0),
-             COALESCE((SELECT MAX(change_seq) FROM card_reviews WHERE user_id = $1), 0))",
+             COALESCE((SELECT MAX(change_seq) FROM card_reviews WHERE user_id = $1), 0),
+             COALESCE((SELECT MAX(change_seq) FROM review_history WHERE user_id = $1), 0))",
     )
     .bind(user)
     .fetch_one(conn)
