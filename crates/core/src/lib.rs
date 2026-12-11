@@ -18,6 +18,7 @@ pub mod kanji;
 pub mod model;
 pub mod proverbs;
 pub mod quiz;
+pub mod reminder;
 pub mod review;
 pub mod romaji;
 pub mod sentence;

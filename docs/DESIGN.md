@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app. Until Phase 13 the reverse worked too; full backups (§20) are a new format |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15, audio settings and a listening mode in Phase 16, kanji practice in Phase 17.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15, audio settings and a listening mode in Phase 16, kanji practice in Phase 17, daily reminders in Phase 18.
 
 ### 1.1 Decisions
 
@@ -361,6 +361,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **15 — Sentence quizzes** | Two Review modes from the Tatoeba sentences: **Fill the blank** and **Build the sentence** (`core::sentence`) (see §22) |
 | **16 — Audio & listening** | Voice and speed settings, auto-play on review cards, and a **Listen** quiz mode (see §23) |
 | **17 — Kanji practice** | The JLPT tab becomes **Study**, with **JLPT words** and **Kanji**: your kanji, their details and the words using them, and a meaning/reading quiz (see §24) |
+| **18 — Daily reminders** | An optional daily notification at a chosen time when today's goal isn't met or cards are due (see §25) |
 
 ---
 
@@ -557,6 +558,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Quiz | **Quiz me**: a random kanji of yours, alternately its meaning (`short_meaning`: first two meanings, without "radical" notes or "10**16") or its reading (`short_reading`: first on and kun, okurigana in brackets). Wrong options from your other kanji, plus the 30 most common when you have fewer than 8. Score kept for the session only; not part of SRS or the review history |
 | Not done | Kanji SRS, stroke order, writing practice |
 
-## 25. Open questions
+## 25. Daily reminders (Phase 18)
+
+| Concern | Choice |
+|---|---|
+| Setting | `Settings.reminder`: `enabled` and `at` (minutes after local midnight, default 19:00). Per device, like the rest of the settings; older settings load with reminders off |
+| When | `reminder::is_time`: on, local time at or past `at`, and today not handled yet. The app checks on start and every minute while open. The last handled day is kept in `sabi.reminderShown.v1`. Turning it on or changing the time to one already past today starts tomorrow instead of firing at once |
+| What | `reminder::message`: words left to today's goal and cards due; nothing to do means no notification (the day still counts as handled) |
+| Showing | `services::notify`: through the service worker's `showNotification` when one is active (needed on phones; a click focuses or opens the app via `notificationclick` in `sw.js`), else `new Notification` from the page. Permission is read fresh from the browser each time, so one blocked in site settings shows as blocked |
+| Limits | Browsers can't run a closed web page on a timer, so a closed app reminds on next open that day. Push from the sync server or Periodic Background Sync could lift this later |
+
+## 26. Open questions
 
 None blocking. Decisions are recorded in §1.1.

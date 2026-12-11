@@ -9,6 +9,12 @@ pub fn today() -> DateKey {
         .expect("browser returned a valid date")
 }
 
+/// Minutes since local midnight, 0–1439.
+pub fn minutes_now() -> u16 {
+    let now = js_sys::Date::new_0();
+    (now.get_hours() * 60 + now.get_minutes()) as u16
+}
+
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> i64 {
     js_sys::Date::now() as i64

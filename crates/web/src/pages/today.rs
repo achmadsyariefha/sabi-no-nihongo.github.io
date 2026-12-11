@@ -2,6 +2,7 @@ use leptos::prelude::*;
 use sabi_core::model::entries_on;
 use sabi_core::proverbs::proverb_for;
 
+use crate::components::reminder_settings::ReminderSettingsPanel;
 use crate::components::entry_card::EntryCard;
 use crate::components::entry_form::EntryForm;
 use crate::components::icon::{Icon, IconName};
@@ -201,6 +202,7 @@ pub fn TodayPage() -> impl IntoView {
             <StatCards />
             {due_banner}
             {main}
+            <ReminderSettingsPanel />
         </div>
     }
 }

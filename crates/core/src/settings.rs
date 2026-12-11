@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::DailyLimit;
+use crate::reminder::ReminderSettings;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -59,6 +60,8 @@ pub struct Settings {
     /// Read each review card's word aloud when it appears, and the word or
     /// sentence after answering.
     pub auto_play: bool,
+    /// The daily reminder (Phase 18).
+    pub reminder: ReminderSettings,
 }
 
 impl Theme {
@@ -93,7 +96,7 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140}}"#
         );
     }
 
