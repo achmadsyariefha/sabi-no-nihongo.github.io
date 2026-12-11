@@ -20,6 +20,7 @@ pub mod proverbs;
 pub mod quiz;
 pub mod review;
 pub mod romaji;
+pub mod sentence;
 pub mod srs;
 pub mod sync;
 pub mod settings;

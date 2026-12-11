@@ -5,6 +5,7 @@ use sabi_core::DailyEntry;
 use sabi_core::jlpt;
 use sabi_core::quiz::{self, CHOICES, QuizMode};
 use sabi_core::review::{self, Mark, ReviewFilter};
+use sabi_core::sentence::{self, BuildSentence, FillBlank};
 use sabi_core::srs::{self, Rating};
 use wasm_bindgen::JsCast;
 
@@ -15,7 +16,7 @@ use crate::components::jlpt_badge::JlptBadge;
 use crate::components::quiz_card::QuizCard;
 use crate::components::review_stats::ReviewStatsPanel;
 use crate::services::base::app_href;
-use crate::services::{clock, speech};
+use crate::services::{clock, dictionary, speech};
 use crate::state::use_app_state;
 
 const TOOL_BTN: &str = "p-2 rounded-xl bg-white dark:bg-dim-800 border border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-700 transition-colors";
@@ -31,7 +32,25 @@ fn short_label(mode: QuizMode) -> &'static str {
         QuizMode::Flashcards => "Flashcards",
         QuizMode::TypeReading => "Type reading",
         QuizMode::Choice => "Pick meaning",
+        QuizMode::FillBlank => "Fill blank",
+        QuizMode::BuildSentence => "Build",
     }
+}
+
+/// The word and example lists the sentence modes need.
+#[derive(Clone, PartialEq)]
+enum Sentences {
+    Idle,
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+/// A question in one of the sentence modes.
+#[derive(Clone, PartialEq)]
+enum SentenceQuestion {
+    Fill(FillBlank),
+    Build(BuildSentence),
 }
 
 fn filter_btn(active: bool) -> &'static str {
@@ -106,12 +125,53 @@ pub fn ReviewPage() -> impl IntoView {
         let card = current.get_untracked()?;
         state.entries.with_untracked(|pool| quiz::meaning_choices(&card, pool, random_below))
     });
+    // The sentence modes load the word list and example sentences first.
+    let sentences = RwSignal::new(if dictionary::loaded().is_some() && dictionary::examples().is_some() {
+        Sentences::Ready
+    } else {
+        Sentences::Idle
+    });
+    Effect::new(move |_| {
+        if mode().uses_sentences() && sentences.with(|s| *s == Sentences::Idle) {
+            sentences.set(Sentences::Loading);
+            leptos::task::spawn_local(async move {
+                let loaded = match dictionary::load().await {
+                    Ok(_) => dictionary::load_examples().await.map(|_| ()),
+                    Err(e) => Err(e),
+                };
+                sentences.set(match loaded {
+                    Ok(()) => Sentences::Ready,
+                    Err(e) => Sentences::Failed(e),
+                });
+            });
+        }
+    });
+    let sentence_question = Memo::new(move |_| {
+        current_id.track();
+        asked.track();
+        let m = mode();
+        if !m.uses_sentences() || sentences.with(|s| *s != Sentences::Ready) {
+            return None;
+        }
+        let card = current.get_untracked()?;
+        let (dict, examples) = (dictionary::loaded()?, dictionary::examples()?);
+        let word = sentence::dictionary_word(&card, &dict)?;
+        let found = examples.for_word(word);
+        if m == QuizMode::FillBlank {
+            state.entries.with_untracked(|pool| sentence::fill_blank(&card, &found, pool, random_below)).map(SentenceQuestion::Fill)
+        } else {
+            sentence::build_sentence(&found, random_below).map(SentenceQuestion::Build)
+        }
+    });
+    // Pieces picked so far in "Build the sentence", by index.
+    let order = RwSignal::new(Vec::<usize>::new());
     // Whether the current card can be asked in the chosen mode; if not it
     // is shown as a flashcard.
     let quizzable = Memo::new(move |_| match mode() {
         QuizMode::Flashcards => false,
         QuizMode::TypeReading => current.with(|c| c.as_ref().is_some_and(|c| !quiz::reading_answers(c).is_empty())),
         QuizMode::Choice => choice.with(Option::is_some),
+        QuizMode::FillBlank | QuizMode::BuildSentence => sentence_question.with(Option::is_some),
     });
     Effect::new(move |_| {
         current_id.track();
@@ -120,6 +180,7 @@ pub fn ReviewPage() -> impl IntoView {
         typed.set(String::new());
         result.set(None);
         picked.set(None);
+        order.set(Vec::new());
     });
 
     let filter = move || session.with(|s| s.filter);
@@ -172,7 +233,25 @@ pub fn ReviewPage() -> impl IntoView {
     let pick = move |i: usize| {
         if result.get_untracked().is_none() {
             picked.set(Some(i));
-            result.set(choice.with_untracked(|c| c.as_ref().map(|c| c.answer == i)));
+            let answer = match mode() {
+                QuizMode::FillBlank => sentence_question.with_untracked(|q| match q {
+                    Some(SentenceQuestion::Fill(f)) => Some(f.answer),
+                    _ => None,
+                }),
+                _ => choice.with_untracked(|c| c.as_ref().map(|c| c.answer)),
+            };
+            result.set(answer.map(|a| a == i));
+        }
+    };
+    let check_order = move || {
+        if result.get_untracked().is_some() {
+            return;
+        }
+        if let Some(SentenceQuestion::Build(b)) = sentence_question.get_untracked() {
+            let o = order.get_untracked();
+            if o.len() == b.pieces.len() {
+                result.set(Some(b.is_right(&o)));
+            }
         }
     };
     let next = move || {
@@ -210,7 +289,7 @@ pub fn ReviewPage() -> impl IntoView {
                 }
                 "ArrowLeft" if !due => go_to(index.get_untracked().saturating_sub(1)),
                 "ArrowRight" if !due => go_to(index.get_untracked() + 1),
-                k if mode() == QuizMode::Choice => {
+                k if matches!(mode(), QuizMode::Choice | QuizMode::FillBlank) => {
                     if let Some(n) = k.parse::<usize>().ok().filter(|n| (1..=CHOICES).contains(n)) {
                         pick(n - 1);
                     }
@@ -317,7 +396,7 @@ pub fn ReviewPage() -> impl IntoView {
     };
 
     let mode_picker = view! {
-        <div class="flex items-center gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
             <span class="hidden sm:inline text-zinc-500 dark:text-dim-400 font-semibold">"Ask by"</span>
             <div
                 class="flex items-center bg-zinc-100 dark:bg-dim-800 p-1 rounded-xl border border-zinc-200 dark:border-dim-700"
@@ -375,6 +454,12 @@ pub fn ReviewPage() -> impl IntoView {
     let fallback_note = move || match mode() {
         QuizMode::TypeReading => Some("No reading saved: flip it instead"),
         QuizMode::Choice => Some("Needs 2+ words with meanings: flip it instead"),
+        QuizMode::FillBlank | QuizMode::BuildSentence => Some(match sentences.get() {
+            Sentences::Idle | Sentences::Loading => "Loading example sentences…",
+            Sentences::Failed(_) => "Couldn't load example sentences: flip it instead",
+            Sentences::Ready if mode() == QuizMode::FillBlank => "No example sentence with this word (or no other word to pick): flip it instead",
+            Sentences::Ready => "No short example sentence for this word: flip it instead",
+        }),
         QuizMode::Flashcards => None,
     };
     let quiz_card = move |card: DailyEntry, info: Option<String>| {
@@ -383,6 +468,16 @@ pub fn ReviewPage() -> impl IntoView {
                 card
                 mode=mode()
                 choice=choice.get_untracked()
+                fill=sentence_question.with_untracked(|q| match q {
+                    Some(SentenceQuestion::Fill(f)) => Some(f.clone()),
+                    _ => None,
+                })
+                sentence=sentence_question.with_untracked(|q| match q {
+                    Some(SentenceQuestion::Build(b)) => Some(b.clone()),
+                    _ => None,
+                })
+                order
+                on_check_order=Callback::new(move |_| check_order())
                 typed
                 result
                 picked
@@ -850,7 +945,8 @@ fn quiz_hint(mode: QuizMode) -> impl IntoView {
     view! {
         <p class="hidden sm:block text-center text-[11px] text-zinc-400 dark:text-dim-500">
             "Keys: "
-            {(mode == QuizMode::Choice).then(|| view! { <kbd class="font-sans font-semibold">"1–4"</kbd> " pick · " })}
+            {matches!(mode, QuizMode::Choice | QuizMode::FillBlank)
+                .then(|| view! { <kbd class="font-sans font-semibold">"1–4"</kbd> " pick · " })}
             {(mode == QuizMode::TypeReading).then(|| view! { <kbd class="font-sans font-semibold">"Enter"</kbd> " check · " })}
             <kbd class="font-sans font-semibold">"Enter"</kbd>
             " next"

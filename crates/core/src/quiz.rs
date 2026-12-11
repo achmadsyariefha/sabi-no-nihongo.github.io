@@ -18,17 +18,32 @@ pub enum QuizMode {
     TypeReading,
     /// See the word, pick its meaning from a few choices.
     Choice,
+    /// See a sentence with the word hidden, pick which of your words fits
+    /// (Phase 15).
+    FillBlank,
+    /// Put a sentence's shuffled pieces in order, with the English as the
+    /// clue (Phase 15).
+    BuildSentence,
 }
 
 impl QuizMode {
-    pub const ALL: [QuizMode; 3] = [QuizMode::Flashcards, QuizMode::TypeReading, QuizMode::Choice];
+    pub const ALL: [QuizMode; 5] =
+        [QuizMode::Flashcards, QuizMode::TypeReading, QuizMode::Choice, QuizMode::FillBlank, QuizMode::BuildSentence];
 
     pub fn label(self) -> &'static str {
         match self {
             QuizMode::Flashcards => "Flashcards",
             QuizMode::TypeReading => "Type the reading",
             QuizMode::Choice => "Pick the meaning",
+            QuizMode::FillBlank => "Fill the blank",
+            QuizMode::BuildSentence => "Build the sentence",
         }
+    }
+
+    /// Whether questions come from the example sentences, which have to be
+    /// loaded first.
+    pub fn uses_sentences(self) -> bool {
+        matches!(self, QuizMode::FillBlank | QuizMode::BuildSentence)
     }
 }
 

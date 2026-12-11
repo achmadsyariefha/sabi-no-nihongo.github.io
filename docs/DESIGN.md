@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app. Until Phase 13 the reverse worked too; full backups (§20) are a new format |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15.
 
 ### 1.1 Decisions
 
@@ -358,6 +358,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **12 — JLPT levels** | N5–N1 badges on lookup results, saved words and review cards from an unofficial JLPT list (`core::jlpt`, built by `dict-build jlpt`); filter the Vault and Review by level (see §19) |
 | **13 — Full backups** | The JSON backup also holds the SM-2 schedule, review answers, custom tags and review log (`core::backup`); importing restores them without deleting or overwriting newer data (see §20) |
 | **14 — Study by JLPT level** | A **JLPT** page lists each level's words with dictionary meanings and how many are in the journal, filters to learn / in journal, and adds a word in one tap (`JlptList::at_level`, `in_journal`, `dictionary_words`, `Word::to_draft`) (see §21) |
+| **15 — Sentence quizzes** | Two Review modes from the Tatoeba sentences: **Fill the blank** and **Build the sentence** (`core::sentence`) (see §22) |
 
 ---
 
@@ -523,6 +524,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Adding | `Word::to_draft`: headword, first reading, romaji, first sense, not starred; saved with `save_draft` like a word typed on Today (dated today, counts toward the daily goal, syncs, goes into review) |
 | List fixes | `dict-build jlpt` now tries a row without a trailing する and without お/ご when not found (N4 misses 40 → 9), takes a kana row's only dictionary word of that reading (けが → 怪我), and keeps only the best match when several fit (ああ was listed twice). 7,583 words. The file name carries a hash of the contents: the service worker caches lists by name forever, so the corrected list needed a new name |
 
-## 22. Open questions
+## 22. Sentence quizzes (Phase 15)
+
+| Concern | Choice |
+|---|---|
+| Modes | `QuizMode::FillBlank` and `QuizMode::BuildSentence`, after Flashcards, Type reading and Pick meaning. Graded by the app and recorded in the review history like the other quiz modes (stored as `fillBlank` / `buildSentence`; an older server or app reads an unknown mode as flashcards) |
+| Data | The word list and example sentences load the first time a sentence mode is picked. A saved word finds its dictionary word with `sentence::dictionary_word` (same spelling, or the same reading for a kana word, and a shared reading if one is saved), then its sentences with `ExampleList::for_word` |
+| Fill the blank | `find_word` looks for the word as saved, then its readings, then shorter stems down to the kanji (食べる → 食べ), since sentences use other forms. The hidden part is a fixed-width blank; options are the word and up to three other saved words, picked with 1–4. The English is shown as a clue |
+| Build the sentence | `pieces` splits a sentence (40 characters at most) into phrases: a run of kanji, katakana or other text plus the kana and punctuation after it (果物を, 食べるべきです). Sentences need 3 pieces; more than 6 are joined, shortest neighbours first. Checked by text, so identical pieces are interchangeable. **Clear** and **Don't know** as in the other modes |
+| No question | A word with no usable sentence is shown as a flashcard with a note, as in the other modes |
+| Not done | Typing the hidden word, splitting long kana runs at particles (a sentence all in kana is one piece, so it is skipped), audio |
+
+## 23. Open questions
 
 None blocking. Decisions are recorded in §1.1.
