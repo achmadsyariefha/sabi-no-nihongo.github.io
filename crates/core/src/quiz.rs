@@ -24,11 +24,19 @@ pub enum QuizMode {
     /// Put a sentence's shuffled pieces in order, with the English as the
     /// clue (Phase 15).
     BuildSentence,
+    /// Hear the word, pick its meaning from a few choices (Phase 16).
+    Listen,
 }
 
 impl QuizMode {
-    pub const ALL: [QuizMode; 5] =
-        [QuizMode::Flashcards, QuizMode::TypeReading, QuizMode::Choice, QuizMode::FillBlank, QuizMode::BuildSentence];
+    pub const ALL: [QuizMode; 6] = [
+        QuizMode::Flashcards,
+        QuizMode::TypeReading,
+        QuizMode::Choice,
+        QuizMode::Listen,
+        QuizMode::FillBlank,
+        QuizMode::BuildSentence,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -37,11 +45,24 @@ impl QuizMode {
             QuizMode::Choice => "Pick the meaning",
             QuizMode::FillBlank => "Fill the blank",
             QuizMode::BuildSentence => "Build the sentence",
+            QuizMode::Listen => "Listen",
         }
     }
 
     /// Whether questions come from the example sentences, which have to be
     /// loaded first.
+    /// Whether the question is the meaning to pick ("Pick the meaning",
+    /// "Listen").
+    pub fn picks_meaning(self) -> bool {
+        matches!(self, QuizMode::Choice | QuizMode::Listen)
+    }
+
+    /// Whether saying the word aloud would give the answer away: the modes
+    /// that ask for the reading or hide the word.
+    pub fn hides_sound(self) -> bool {
+        matches!(self, QuizMode::TypeReading | QuizMode::FillBlank)
+    }
+
     pub fn uses_sentences(self) -> bool {
         matches!(self, QuizMode::FillBlank | QuizMode::BuildSentence)
     }
@@ -166,6 +187,15 @@ mod tests {
     fn card(id: &str, japanese: &str, reading: &str, translation: &str) -> DailyEntry {
         let draft = EntryDraft { japanese: japanese.into(), reading: reading.into(), translation: translation.into(), ..Default::default() };
         draft.build(None, || id.into(), "2026-12-01".parse().unwrap(), 0).unwrap()
+    }
+
+    #[test]
+    fn listen_picks_a_meaning_and_sound_is_held_back_where_it_tells() {
+        assert!(QuizMode::Listen.picks_meaning() && QuizMode::Choice.picks_meaning());
+        assert!(!QuizMode::Flashcards.picks_meaning());
+        assert!(QuizMode::TypeReading.hides_sound() && QuizMode::FillBlank.hides_sound());
+        assert!(!QuizMode::Listen.hides_sound());
+        assert_eq!(serde_json::to_string(&QuizMode::Listen).unwrap(), r#""listen""#);
     }
 
     #[test]

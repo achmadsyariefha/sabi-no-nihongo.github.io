@@ -10,6 +10,7 @@ use sabi_core::sentence::{BuildSentence, FillBlank};
 
 use crate::components::icon::{Icon, IconName};
 use crate::components::jlpt_badge::JlptBadge;
+use crate::services::speech;
 use crate::state::use_app_state;
 
 const OPTION_BASE: &str = "w-full flex items-center gap-3 text-left px-4 py-3 rounded-xl border text-sm font-medium transition-colors";
@@ -98,6 +99,38 @@ pub fn QuizCard(
             </div>
         }
         .into_any(),
+        _ if mode == QuizMode::Listen => {
+            let japanese = StoredValue::new(card.japanese.clone());
+            let word = card.japanese.clone();
+            let reading = card.reading.clone();
+            view! {
+                <div class="text-center py-2 space-y-3">
+                    <button
+                        type="button"
+                        class="mx-auto flex items-center justify-center w-20 h-20 rounded-full bg-sakura-500 hover:bg-sakura-600 text-white shadow-sm"
+                        aria-label="Play the word again"
+                        title="Play again"
+                        on:click=move |_| japanese.with_value(|jp| speech::say(jp))
+                    >
+                        <Icon name=IconName::Volume class="w-9 h-9" />
+                    </button>
+                    {move || {
+                        if answered() {
+                            view! {
+                                <p class="font-jp text-3xl font-bold text-zinc-900 dark:text-white">
+                                    {word.clone()}
+                                    <span class="block mt-1 text-base font-medium text-sakura-600 dark:text-sakura-400">{reading.clone()}</span>
+                                </p>
+                            }
+                            .into_any()
+                        } else {
+                            view! { <p class="text-xs text-zinc-400 dark:text-dim-500">"Listen, then pick what it means"</p> }.into_any()
+                        }
+                    }}
+                </div>
+            }
+            .into_any()
+        }
         _ => view! {
             <div class="text-center py-2">
                 <span class="block font-jp text-4xl sm:text-5xl font-bold text-zinc-900 dark:text-white tracking-wide break-words">
@@ -154,7 +187,7 @@ pub fn QuizCard(
             </form>
         }
         .into_any(),
-        QuizMode::Choice => {
+        QuizMode::Choice | QuizMode::Listen => {
             let Choice { options, answer } = choice.unwrap_or(Choice { options: Vec::new(), answer: 0 });
             options_list(options, answer, false, "Pick the meaning", result, picked, on_pick).into_any()
         }

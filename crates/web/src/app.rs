@@ -14,6 +14,7 @@ use crate::state::AppState;
 pub fn App() -> impl IntoView {
     let state = AppState::load();
     state.sync_theme();
+    state.sync_speech();
     state.start_sync();
     state.load_jlpt();
     provide_context(state);

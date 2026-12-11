@@ -9,10 +9,10 @@ use sabi_core::history::{self, ReviewEvent};
 use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
-use sabi_core::settings::{Settings, Theme};
+use sabi_core::settings::{Settings, SpeechRate, Theme};
 use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, tags};
 
-use crate::services::{clock, ids, storage, theme};
+use crate::services::{clock, ids, speech, storage, theme};
 use crate::sync::SyncSignals;
 
 const SETTINGS_KEY: &str = "sabi.settings.v1";
@@ -149,6 +149,27 @@ impl AppState {
     /// Keeps the `dark` class on <html> in sync with the theme.
     pub fn sync_theme(self) {
         Effect::new(move |_| theme::apply_dark_class(self.is_dark.get()));
+    }
+
+    /// Keeps the speech voice and speed in sync with the settings.
+    pub fn sync_speech(self) {
+        Effect::new(move |_| self.settings.with(|s| speech::configure(s.voice.clone(), s.speech_rate.rate())));
+    }
+
+    pub fn set_voice(self, voice: Option<String>) {
+        self.settings.update(|s| s.voice = voice);
+    }
+
+    pub fn set_speech_rate(self, rate: SpeechRate) {
+        self.settings.update(|s| s.speech_rate = rate);
+    }
+
+    pub fn set_auto_play(self, on: bool) {
+        self.settings.update(|s| s.auto_play = on);
+    }
+
+    pub fn auto_play(self) -> bool {
+        self.settings.with(|s| s.auto_play)
     }
 
     pub fn toggle_theme(self) {

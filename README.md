@@ -78,7 +78,9 @@ JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and 
 
 ## Review
 
-The **Review** page goes through your words as flashcards, or as quizzes the app grades for you (**Ask by**: *Type reading*, kana or romaji; *Pick meaning*, out of four; *Fill blank*, pick which of your words goes in a real sentence; *Build*, tap a sentence's pieces into order from its English).
+The **Review** page goes through your words as flashcards, or as quizzes the app grades for you (**Ask by**: *Type reading*, kana or romaji; *Pick meaning*, out of four; *Listen*, hear the word and pick its meaning; *Fill blank*, pick which of your words goes in a real sentence; *Build*, tap a sentence's pieces into order from its English).
+
+**Audio** (under **Ask by**) picks the Japanese voice and speed used everywhere words are read aloud, and can turn on auto-play: each card is read when it appears, and the word or sentence again once you answer. Before answering, *Type reading* and *Fill blank* stay silent, since the sound would give the answer away. Voices come from your device (Windows, macOS, Android and iOS include Japanese ones; some Linux browsers have none), so the list differs between devices and the choice is kept per device; *Listen* needs one.
 
 The two sentence modes use the Tatoeba example sentences (they download the first time you pick one, about 1.5 MB, then work offline). A word with no suitable sentence (none contains the word, or none is short enough to build) is shown as a flashcard instead, with a note. *Fill blank* hides the word as it appears in the sentence, which may be another form (水が＿＿みたい for 飲む), and needs at least two saved words to offer choices. Use **All**, **Favorites**, or **Due** for spaced repetition. **Your progress** under the card shows how often you answered right over 7 and 30 days, your review streak, the last two weeks, how many words are learned, and the words you miss most. If you sync, those answers are synced too, so every device shows the same progress.
 

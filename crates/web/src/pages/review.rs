@@ -9,6 +9,7 @@ use sabi_core::sentence::{self, BuildSentence, FillBlank};
 use sabi_core::srs::{self, Rating};
 use wasm_bindgen::JsCast;
 
+use crate::components::audio_settings::AudioSettings;
 use crate::components::empty_state::EmptyState;
 use crate::components::heatmap::{Heatmap, Palette};
 use crate::components::icon::{Icon, IconName};
@@ -34,6 +35,7 @@ fn short_label(mode: QuizMode) -> &'static str {
         QuizMode::Choice => "Pick meaning",
         QuizMode::FillBlank => "Fill blank",
         QuizMode::BuildSentence => "Build",
+        QuizMode::Listen => "Listen",
     }
 }
 
@@ -119,7 +121,7 @@ pub fn ReviewPage() -> impl IntoView {
     let choice = Memo::new(move |_| {
         current_id.track();
         asked.track();
-        if mode() != QuizMode::Choice {
+        if !mode().picks_meaning() {
             return None;
         }
         let card = current.get_untracked()?;
@@ -171,7 +173,36 @@ pub fn ReviewPage() -> impl IntoView {
         QuizMode::Flashcards => false,
         QuizMode::TypeReading => current.with(|c| c.as_ref().is_some_and(|c| !quiz::reading_answers(c).is_empty())),
         QuizMode::Choice => choice.with(Option::is_some),
+        QuizMode::Listen => speech::is_supported() && choice.with(Option::is_some),
         QuizMode::FillBlank | QuizMode::BuildSentence => sentence_question.with(Option::is_some),
+    });
+    // Reading aloud: Listen plays each card as it appears; with auto-play on,
+    // the other modes do too (unless the sound gives the answer away), and
+    // every mode reads the word or sentence once answered.
+    Effect::new(move |_| {
+        current_id.track();
+        asked.track();
+        let m = mode();
+        sentence_question.track();
+        let Some(card) = current.get_untracked() else { return };
+        if m == QuizMode::Listen || (state.auto_play() && !m.hides_sound() && !m.uses_sentences()) {
+            speech::say(&card.japanese);
+        }
+    });
+    Effect::new(move |prev: Option<bool>| {
+        let answered = result.with(Option::is_some);
+        if answered && prev == Some(false) && state.settings.with_untracked(|s| s.auto_play) {
+            let sentence = sentence_question.with_untracked(|q| match q {
+                Some(SentenceQuestion::Fill(f)) => Some(format!("{}{}{}", f.before, f.hidden, f.after)),
+                Some(SentenceQuestion::Build(b)) => Some(b.japanese.clone()),
+                None => None,
+            });
+            let text = sentence.or_else(|| (mode() != QuizMode::Listen).then(|| current.with_untracked(|c| c.as_ref().map(|c| c.japanese.clone()))).flatten());
+            if let Some(text) = text {
+                speech::say(&text);
+            }
+        }
+        answered
     });
     Effect::new(move |_| {
         current_id.track();
@@ -289,7 +320,7 @@ pub fn ReviewPage() -> impl IntoView {
                 }
                 "ArrowLeft" if !due => go_to(index.get_untracked().saturating_sub(1)),
                 "ArrowRight" if !due => go_to(index.get_untracked() + 1),
-                k if matches!(mode(), QuizMode::Choice | QuizMode::FillBlank) => {
+                k if matches!(mode(), QuizMode::Choice | QuizMode::FillBlank | QuizMode::Listen) => {
                     if let Some(n) = k.parse::<usize>().ok().filter(|n| (1..=CHOICES).contains(n)) {
                         pick(n - 1);
                     }
@@ -311,6 +342,8 @@ pub fn ReviewPage() -> impl IntoView {
         }
     });
     on_cleanup(move || handle.remove());
+    // Leaving the page stops anything still being read.
+    on_cleanup(speech::stop);
     let shuffle = move |_| {
         deck.with_untracked(|d| {
             let refs: Vec<&DailyEntry> = d.iter().collect();
@@ -454,6 +487,8 @@ pub fn ReviewPage() -> impl IntoView {
     let fallback_note = move || match mode() {
         QuizMode::TypeReading => Some("No reading saved: flip it instead"),
         QuizMode::Choice => Some("Needs 2+ words with meanings: flip it instead"),
+        QuizMode::Listen if !speech::is_supported() => Some("This browser can't read aloud: flip it instead"),
+        QuizMode::Listen => Some("Needs 2+ words with meanings: flip it instead"),
         QuizMode::FillBlank | QuizMode::BuildSentence => Some(match sentences.get() {
             Sentences::Idle | Sentences::Loading => "Loading example sentences…",
             Sentences::Failed(_) => "Couldn't load example sentences: flip it instead",
@@ -744,6 +779,7 @@ pub fn ReviewPage() -> impl IntoView {
         <div class="max-w-2xl mx-auto space-y-6">
             {header}
             {mode_picker}
+            <AudioSettings />
             {main}
             <Show when=move || state.entries.with(|l| !l.is_empty())>
                 <ReviewStatsPanel />
@@ -945,7 +981,7 @@ fn quiz_hint(mode: QuizMode) -> impl IntoView {
     view! {
         <p class="hidden sm:block text-center text-[11px] text-zinc-400 dark:text-dim-500">
             "Keys: "
-            {matches!(mode, QuizMode::Choice | QuizMode::FillBlank)
+            {matches!(mode, QuizMode::Choice | QuizMode::FillBlank | QuizMode::Listen)
                 .then(|| view! { <kbd class="font-sans font-semibold">"1–4"</kbd> " pick · " })}
             {(mode == QuizMode::TypeReading).then(|| view! { <kbd class="font-sans font-semibold">"Enter"</kbd> " check · " })}
             <kbd class="font-sans font-semibold">"Enter"</kbd>
