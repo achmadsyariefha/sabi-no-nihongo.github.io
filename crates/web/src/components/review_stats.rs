@@ -4,6 +4,10 @@
 use leptos::prelude::*;
 use sabi_core::history::ReviewStats;
 
+use leptos_router::components::A;
+
+use crate::components::icon::{Icon, IconName};
+use crate::services::base::app_href;
 use crate::services::clock;
 use crate::state::use_app_state;
 
@@ -189,9 +193,15 @@ pub fn ReviewStatsPanel() -> impl IntoView {
 
     view! {
         <section class="space-y-3" aria-labelledby="progress-title">
-            <h2 id="progress-title" class="text-sm font-bold text-zinc-700 dark:text-dim-200">
-                "Your progress"
-            </h2>
+            <div class="flex items-center justify-between gap-3">
+                <h2 id="progress-title" class="text-sm font-bold text-zinc-700 dark:text-dim-200">
+                    "Your progress"
+                </h2>
+                <A href=app_href("/stats") attr:class="inline-flex items-center gap-1 text-xs font-semibold text-sakura-600 dark:text-sakura-400 hover:underline">
+                    <Icon name=IconName::ChartColumn class="w-3.5 h-3.5" />
+                    "All stats"
+                </A>
+            </div>
             {tiles}
             <div class="grid sm:grid-cols-2 gap-2 sm:gap-3">
                 {chart}
