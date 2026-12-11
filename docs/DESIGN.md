@@ -368,6 +368,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **22 — Stats page** | `/stats`: totals, words per month, accuracy by quiz mode and JLPT level, kanji progress, hardest words (`core::stats`) (see §29) |
 | **23 — Hints for typed answers** | **Hint** in Type reading and typed Fill blank: first kana, then length (`quiz::hint`); a hinted right answer in Due is `Rating::Hard` (see §30) |
 | **24 — Kanji in Your progress** | Kanji quiz answers go in the review history as `kanji:<kanji>` and are counted apart (`ReviewStats.kanji_*`, `LongStats.kanji`) (see §31) |
+| **25 — Word lists** | Named lists kept as `list:<name>` tags (`core::lists`): pick in the word form, filter and export in the Vault, review one list (see §32) |
 
 ---
 
@@ -633,6 +634,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Kanji figures | Your progress: kanji answers and share right over 30 days, the 5 kanji missed most. Stats: all-time share right and up to 10 hardest kanji (at least 3 answers) |
 | Streak | Days with any answer, words or kanji |
 
-## 32. Open questions
+## 32. Word lists (Phase 25)
+
+| Concern | Choice |
+|---|---|
+| Storage | A word's lists are tags named `list:<name>` (`core::lists`). They sync, back up, import and export with the word, so the server and older app versions need no change; older versions show them as ordinary tags and keep them when the word is edited |
+| Names | Spaces collapsed, at most 40 characters (`lists::MAX_NAME`); a list exists while some word is in it |
+| Tags | List tags are left out of the tag row, the tag picker, saved custom tags (`tags::new_custom_tags`) and card tag chips; cards show lists as their own chips |
+| Vault | **Lists** row with word counts (`lists::counts`), `VaultFilter.list`; with a list chosen, **Review this list** and **Export list** |
+| Export | `backup::to_json` of the list's words with no schedule or history, saved as `sabi-list-<name>.json` (`lists::file_slug`); importing it adds the words with their lists |
+| Review | `ReviewSession.list`, kept from day to day like the level; a **List** choice beside **JLPT**; an empty deck offers **Review all words** |
+
+## 33. Open questions
 
 None blocking. Decisions are recorded in §1.1.

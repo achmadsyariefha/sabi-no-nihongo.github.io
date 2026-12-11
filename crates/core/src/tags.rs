@@ -90,9 +90,10 @@ pub fn normalize_all<S: AsRef<str>>(tags: &[S]) -> Vec<String> {
     out
 }
 
-/// Tags in `tags` that are neither presets nor already saved as custom tags.
+/// Tags in `tags` that are neither presets, word lists (Phase 25) nor
+/// already saved as custom tags.
 pub fn new_custom_tags(tags: &[String], saved: &[String]) -> Vec<String> {
-    tags.iter().filter(|t| !is_preset(t) && !saved.contains(t)).cloned().collect()
+    tags.iter().filter(|t| !is_preset(t) && !crate::lists::is_list_tag(t) && !saved.contains(t)).cloned().collect()
 }
 
 #[cfg(test)]
@@ -113,7 +114,7 @@ mod tests {
 
     #[test]
     fn finds_new_custom_tags() {
-        let tags = vec!["Favorite".to_owned(), "Ghibli".to_owned(), "Saved".to_owned()];
+        let tags = vec!["Favorite".to_owned(), "Ghibli".to_owned(), "Saved".to_owned(), "list:Lesson 3".to_owned()];
         assert_eq!(new_custom_tags(&tags, &["Saved".to_owned()]), vec!["Ghibli"]);
     }
 }

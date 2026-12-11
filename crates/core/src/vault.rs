@@ -9,11 +9,13 @@ pub struct VaultFilter {
     pub favorites_only: bool,
     /// Only words at this JLPT level (5 = N5).
     pub level: Option<u8>,
+    /// Only words in this list (Phase 25).
+    pub list: Option<String>,
 }
 
 impl VaultFilter {
     pub fn is_active(&self) -> bool {
-        !self.query.trim().is_empty() || self.tag.is_some() || self.favorites_only || self.level.is_some()
+        !self.query.trim().is_empty() || self.tag.is_some() || self.favorites_only || self.level.is_some() || self.list.is_some()
     }
 
     /// Case-insensitive match on any text field; every filter must match.
@@ -27,6 +29,11 @@ impl VaultFilter {
         }
         if let Some(tag) = &self.tag
             && !e.tags.contains(tag)
+        {
+            return false;
+        }
+        if let Some(list) = &self.list
+            && !crate::lists::contains(e, list)
         {
             return false;
         }
@@ -57,9 +64,10 @@ impl VaultFilter {
 }
 
 /// Every tag used in the journal, most used first, then alphabetical.
+/// Word lists are left out; see [`crate::lists::counts`].
 pub fn tag_counts(entries: &[DailyEntry]) -> Vec<(String, usize)> {
     let mut counts: Vec<(String, usize)> = Vec::new();
-    for tag in entries.iter().flat_map(|e| &e.tags) {
+    for tag in entries.iter().flat_map(|e| crate::lists::plain_tags(&e.tags)) {
         match counts.iter_mut().find(|(t, _)| t == tag) {
             Some((_, n)) => *n += 1,
             None => counts.push((tag.clone(), 1)),

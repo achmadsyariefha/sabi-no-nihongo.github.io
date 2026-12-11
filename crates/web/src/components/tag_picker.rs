@@ -43,7 +43,7 @@ pub fn TagPicker(draft: RwSignal<EntryDraft>) -> impl IntoView {
         let mut list = state.custom_tags.get();
         draft.with(|d| {
             for t in &d.tags {
-                if !tags::is_preset(t) && !list.contains(t) {
+                if !tags::is_preset(t) && !sabi_core::lists::is_list_tag(t) && !list.contains(t) {
                     list.push(t.clone());
                 }
             }

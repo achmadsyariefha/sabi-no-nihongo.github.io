@@ -2,7 +2,8 @@ use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use sabi_core::DailyEntry;
-use sabi_core::jlpt;
+use sabi_core::backup::{self, Extras};
+use sabi_core::{jlpt, lists};
 use sabi_core::model::sort_newest_first;
 use sabi_core::vault::{VaultFilter, tag_counts};
 
@@ -10,6 +11,7 @@ use crate::components::empty_state::EmptyState;
 use crate::components::entry_card::EntryCard;
 use crate::components::icon::{Icon, IconName};
 use crate::services::base::app_href;
+use crate::services::{clock, files};
 use crate::state::use_app_state;
 
 const CHIP: &str = "shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
@@ -27,6 +29,20 @@ pub fn VaultPage() -> impl IntoView {
     let filter = RwSignal::new(VaultFilter::default());
 
     let tags = Memo::new(move |_| state.entries.with(|list| tag_counts(list)));
+    let word_lists = Memo::new(move |_| state.entries.with(|list| lists::counts(list)));
+    let export_error = RwSignal::new(None::<String>);
+    // Saves the chosen list as a backup file holding just its words.
+    let export_list = move |name: String| {
+        let words: Vec<DailyEntry> = state.entries.with_untracked(|l| l.iter().filter(|e| lists::contains(e, &name)).cloned().collect());
+        let body = backup::to_json(&words, &Extras::default(), clock::now_ms());
+        let file = format!("sabi-list-{}.json", lists::file_slug(&name));
+        export_error.set(files::download(&file, "application/json", &body).err().map(|_| "The file couldn't be saved.".to_owned()));
+    };
+    let review_nav = navigate.clone();
+    let review_list = Callback::new(move |name: String| {
+        state.review.update(|s| s.set_list(Some(name)));
+        review_nav("/review", Default::default());
+    });
     // Words per JLPT level, N5 first; empty until the levels have loaded.
     let levels = Memo::new(move |_| {
         if state.jlpt.with(Option::is_none) {
@@ -185,6 +201,78 @@ pub fn VaultPage() -> impl IntoView {
                                 }
                             }
                         </For>
+                    </div>
+                </Show>
+
+                <Show when=move || word_lists.with(|l| !l.is_empty())>
+                    <div class="space-y-2">
+                        <div class="flex items-center gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap" role="group" aria-label="Word lists">
+                            <span class="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-dim-500">"Lists"</span>
+                            <button
+                                type="button"
+                                class=move || chip(filter.with(|f| f.list.is_none()))
+                                on:click=move |_| filter.update(|f| f.list = None)
+                            >
+                                "All words"
+                            </button>
+                            <For each=move || word_lists.get() key=|item| item.clone() let:item>
+                                {
+                                    let (name, n) = item;
+                                    let name = StoredValue::new(name);
+                                    let active = move || name.with_value(|nm| filter.with(|f| f.list.as_ref() == Some(nm)));
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class=move || chip(active())
+                                            aria-pressed=move || active().to_string()
+                                            on:click=move |_| {
+                                                let nm = name.get_value();
+                                                filter.update(|f| f.list = if f.list.as_ref() == Some(&nm) { None } else { Some(nm) });
+                                            }
+                                        >
+                                            <Icon name=IconName::Layers class="w-3 h-3 inline -mt-0.5 mr-1" />
+                                            {name.get_value()}
+                                            <span class="ml-1 opacity-60">{n}</span>
+                                        </button>
+                                    }
+                                }
+                            </For>
+                        </div>
+                        {move || {
+                            filter
+                                .with(|f| f.list.clone())
+                                .map(|name| {
+                                    let n = word_lists.with(|l| l.iter().find(|(x, _)| *x == name).map_or(0, |(_, n)| *n));
+                                    let (a, b) = (name.clone(), name.clone());
+                                    view! {
+                                        <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-indigoPaper-200 dark:border-indigoPaper-900/60 bg-indigoPaper-50 dark:bg-indigoPaper-900/20 px-3 py-2 text-xs">
+                                            <span class="font-semibold text-indigoPaper-700 dark:text-indigoPaper-300">
+                                                {format!("{name} · {n} word{}", if n == 1 { "" } else { "s" })}
+                                            </span>
+                                            <span class="ml-auto flex gap-2">
+                                                <button
+                                                    type="button"
+                                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-dim-900 border border-zinc-200 dark:border-dim-700 font-semibold text-zinc-700 dark:text-dim-200 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                                                    on:click=move |_| review_list.run(a.clone())
+                                                >
+                                                    <Icon name=IconName::Layers class="w-3.5 h-3.5" />
+                                                    "Review this list"
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-dim-900 border border-zinc-200 dark:border-dim-700 font-semibold text-zinc-700 dark:text-dim-200 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                                                    title="Saves this list's words as a file you can share; import it with Backup & sync"
+                                                    on:click=move |_| export_list(b.clone())
+                                                >
+                                                    <Icon name=IconName::Download class="w-3.5 h-3.5" />
+                                                    "Export list"
+                                                </button>
+                                            </span>
+                                            {move || export_error.get().map(|e| view! { <p class="w-full text-rose-600 dark:text-rose-400" role="alert">{e}</p> })}
+                                        </div>
+                                    }
+                                })
+                        }}
                     </div>
                 </Show>
 
