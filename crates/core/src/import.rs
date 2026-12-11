@@ -1,9 +1,11 @@
-//! Reading backup files: our own JSON export, a backup from the React app,
-//! or a raw copy of `sabi.entries.v1`.
+//! Reading backup files: a full backup (Phase 13, see [`crate::backup`]),
+//! our older word-only JSON export, a backup from the React app, or a raw
+//! copy of `sabi.entries.v1`.
 
 use serde_json::Value;
 
 use crate::DateKey;
+use crate::backup::{self, Extras};
 use crate::model::{DailyEntry, ExampleSentence};
 use crate::tags;
 
@@ -11,6 +13,8 @@ use crate::tags;
 pub struct Imported {
     pub entries: Vec<DailyEntry>,
     pub skipped: usize,
+    /// Schedule, answers, tags and review log; empty for word-only files.
+    pub extras: Extras,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,22 +35,23 @@ impl ImportError {
 /// Parses a backup file's text. `now_ms` fills missing timestamps.
 pub fn parse(text: &str, now_ms: i64) -> Result<Imported, ImportError> {
     let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| ImportError::NotJson)?;
-    let items = match &value {
-        Value::Array(items) => items,
-        // A copy of our localStorage value: { "v": 1, "data": [...] }
-        Value::Object(map) => match map.get("data") {
-            Some(Value::Array(items)) => items,
-            _ => return Err(ImportError::NotAList),
+    match &value {
+        Value::Array(items) => Ok(normalize(items, now_ms)),
+        Value::Object(map) => match (map.get("entries"), map.get("data")) {
+            // A full backup.
+            (Some(Value::Array(items)), _) => Ok(Imported { extras: backup::extras_from(map), ..normalize(items, now_ms) }),
+            // A copy of our localStorage value: { "v": 1, "data": [...] }
+            (_, Some(Value::Array(items))) => Ok(normalize(items, now_ms)),
+            _ => Err(ImportError::NotAList),
         },
-        _ => return Err(ImportError::NotAList),
-    };
-    Ok(normalize(items, now_ms))
+        _ => Err(ImportError::NotAList),
+    }
 }
 
 /// Keeps items with an id, Japanese text and a valid date; coerces the rest.
 pub fn normalize(items: &[Value], now_ms: i64) -> Imported {
     let entries: Vec<DailyEntry> = items.iter().filter_map(|item| entry_from(item, now_ms)).collect();
-    Imported { skipped: items.len() - entries.len(), entries }
+    Imported { skipped: items.len() - entries.len(), entries, extras: Extras::default() }
 }
 
 fn text(v: &Value, key: &str) -> String {

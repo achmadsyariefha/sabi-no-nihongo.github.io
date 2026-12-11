@@ -76,7 +76,9 @@ JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and 
 
 ## Review
 
-The **Review** page goes through your words as flashcards, or as quizzes the app grades for you (**Ask by**: *Type reading*, kana or romaji; *Pick meaning*, out of four). Use **All**, **Favorites**, or **Due** for spaced repetition. **Your progress** under the card shows how often you answered right over 7 and 30 days, your review streak, the last two weeks, how many words are learned, and the words you miss most. If you sync, those answers are synced too, so every device shows the same progress; they aren't included in backup files.
+The **Review** page goes through your words as flashcards, or as quizzes the app grades for you (**Ask by**: *Type reading*, kana or romaji; *Pick meaning*, out of four). Use **All**, **Favorites**, or **Due** for spaced repetition. **Your progress** under the card shows how often you answered right over 7 and 30 days, your review streak, the last two weeks, how many words are learned, and the words you miss most. If you sync, those answers are synced too, so every device shows the same progress.
+
+**Backup & sync → JSON backup** saves everything needed to pick up where you left off: your words, the spaced-repetition schedule, your review answers, custom tags and the cards-reviewed calendar. Importing a backup only adds: new words are added, a word with the same id is replaced, and for the schedule and answers whatever is newer on the device is kept, so importing the same file twice changes nothing. Older word-only backups, and backups from the React app (Kotoba Daily), still import. The React app can't read the new format; CSV and Anki exports are unchanged.
 
 ## Sync server (optional)
 

@@ -3,7 +3,9 @@
 
 use crate::model::DailyEntry;
 
-/// Pretty JSON list of entries. Importable here and in the React app.
+/// Pretty JSON list of entries (the word-only backup before Phase 13).
+/// Importable here and in the React app. The app now writes
+/// [`crate::backup::to_json`] instead.
 pub fn to_json(entries: &[DailyEntry]) -> String {
     serde_json::to_string_pretty(entries).expect("entries always serialize")
 }
