@@ -100,6 +100,7 @@ impl AppState {
             self.entries.track();
             self.srs.track();
             self.history.track();
+            self.kanji_srs.track();
             s.account.track();
             let ticket = s.generation.get_value() + 1;
             s.generation.set_value(ticket);
@@ -137,7 +138,8 @@ impl AppState {
             self.srs.with_untracked(|srs| self.sync.state.with_untracked(|st| sync::outgoing(list, srs, st, 0)))
         });
         let answers = self.history.with_untracked(|h| self.sync.state.with_untracked(|st| h.iter().any(|e| e.at > st.history_sent)));
-        answers || !(req.entries.is_empty() && req.deleted.is_empty() && req.srs.is_empty())
+        let kanji = self.kanji_srs.with_untracked(|k| self.sync.state.with_untracked(|st| !sync::outgoing_kanji(k, st).is_empty()));
+        answers || kanji || !(req.entries.is_empty() && req.deleted.is_empty() && req.srs.is_empty())
     }
 
     /// Sends local changes and pulls remote ones. Does nothing when signed out.
@@ -154,6 +156,7 @@ impl AppState {
             self.srs.with_untracked(|srs| s.state.with_untracked(|st| sync::outgoing(list, srs, st, clock::now_ms())))
         });
         req.history = self.history.with_untracked(|h| s.state.with_untracked(|st| sync::outgoing_history(h, st)));
+        req.kanji_srs = self.kanji_srs.with_untracked(|k| s.state.with_untracked(|st| sync::outgoing_kanji(k, st)));
 
         spawn_local(async move {
             let result: Result<SyncResponse, ApiError> =
@@ -164,7 +167,16 @@ impl AppState {
                     let mut srs = self.srs.get_untracked();
                     let before = (list.clone(), srs.clone());
                     let received = std::mem::take(&mut res.history);
+                    let received_kanji = std::mem::take(&mut res.kanji_srs);
                     let mut next = s.state.with_untracked(|st| sync::apply(&mut list, &mut srs, st, res));
+                    if !received_kanji.is_empty() {
+                        let mut kanji = self.kanji_srs.get_untracked();
+                        let before = kanji.clone();
+                        sync::apply_kanji(&mut kanji, &mut next, received_kanji);
+                        if kanji != before {
+                            self.kanji_srs.set(kanji);
+                        }
+                    }
                     let mut history = self.history.get_untracked();
                     let had = received.len();
                     next.history_sent =

@@ -4,6 +4,7 @@
 //! changed since the client's cursor plus the current server copy of every
 //! word and card the client sent, so the client always ends up agreeing.
 //! Review answers are only added; the client gets the ones it didn't send.
+//! Kanji cards (Phase 21) work like word cards, keyed by the kanji.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +14,7 @@ use sabi_core::sync::{SyncRequest, SyncResponse};
 use serde_json::Value;
 
 use crate::auth::AuthUser;
-use crate::db::{self, CARD_COLUMNS, CardRow, ENTRY_COLUMNS, EntryRow, HISTORY_COLUMNS, HistoryRow, now_ms};
+use crate::db::{self, CARD_COLUMNS, CardRow, ENTRY_COLUMNS, EntryRow, HISTORY_COLUMNS, HistoryRow, KANJI_COLUMNS, now_ms};
 use crate::error::{AppError, ApiResult, Body};
 use crate::AppState;
 
@@ -34,11 +35,23 @@ fn parse(raw: Value) -> ApiResult<Incoming> {
     let Value::Array(items) = entries else {
         return Err(AppError::bad_request("entries must be a list"));
     };
-    if items.len() > MAX_ITEMS || req.deleted.len() > MAX_ITEMS || req.srs.len() > MAX_ITEMS || req.history.len() > MAX_ITEMS {
+    if items.len() > MAX_ITEMS
+        || req.deleted.len() > MAX_ITEMS
+        || req.srs.len() > MAX_ITEMS
+        || req.history.len() > MAX_ITEMS
+        || req.kanji_srs.len() > MAX_ITEMS
+    {
         return Err(AppError::bad_request("Too many changes in one sync"));
     }
     if req.history.iter().any(|e| e.at <= 0 || e.id.is_empty() || e.id.len() > MAX_ID) {
         return Err(AppError::bad_request("Invalid review answer"));
+    }
+    let one_kanji = |k: &str| {
+        let mut chars = k.chars();
+        chars.next().is_some_and(sabi_core::kanji::is_kanji) && chars.next().is_none()
+    };
+    if req.kanji_srs.keys().any(|k| !one_kanji(k)) || req.kanji_srs.values().any(|c| !c.ease.is_finite()) {
+        return Err(AppError::bad_request("Invalid kanji card"));
     }
     let now = now_ms();
     req.entries = items.into_iter().map(|v| db::clean_entry(v, now)).collect::<ApiResult<_>>()?;
@@ -59,6 +72,9 @@ pub async fn sync(State(state): State<AppState>, AuthUser(user): AuthUser, Body(
         db::upsert_card(&mut tx, user, id, card).await?;
     }
     db::add_history(&mut tx, user, &req.history).await?;
+    for (k, card) in &req.kanji_srs {
+        db::upsert_kanji_card(&mut tx, user, k, card).await?;
+    }
 
     let touched: Vec<String> = req.entries.iter().map(|e| e.id.clone()).chain(req.deleted.iter().map(|d| d.id.clone())).collect();
     let sql = format!("SELECT {ENTRY_COLUMNS} FROM daily_entries WHERE user_id = $1 AND (change_seq > $2 OR id = ANY($3))");
@@ -76,7 +92,12 @@ pub async fn sync(State(state): State<AppState>, AuthUser(user): AuthUser, Body(
     let rows = sqlx::query_as::<_, HistoryRow>(&sql).bind(user).bind(req.cursor).fetch_all(&mut *tx).await?;
     let history = rows.into_iter().filter(|r| !sent.contains(&(r.at, r.entry_id.as_str()))).map(HistoryRow::into_event).collect();
 
+    let sent_kanji: Vec<String> = req.kanji_srs.keys().cloned().collect();
+    let sql = format!("SELECT {KANJI_COLUMNS} FROM kanji_reviews WHERE user_id = $1 AND (change_seq > $2 OR kanji = ANY($3))");
+    let rows = sqlx::query_as::<_, CardRow>(&sql).bind(user).bind(req.cursor).bind(&sent_kanji).fetch_all(&mut *tx).await?;
+    let kanji_srs: BTreeMap<_, _> = rows.into_iter().map(CardRow::into_card).collect();
+
     let cursor = db::cursor(&mut tx, user).await?;
     tx.commit().await?;
-    Ok(Json(SyncResponse { cursor, entries, deleted, srs, history }))
+    Ok(Json(SyncResponse { cursor, entries, deleted, srs, history, kanji_srs }))
 }

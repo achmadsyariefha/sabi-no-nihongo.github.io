@@ -216,12 +216,13 @@ struct Device {
     entries: Vec<DailyEntry>,
     srs: Schedule,
     history: Vec<sabi_core::history::ReviewEvent>,
+    kanji: Schedule,
     state: SyncState,
 }
 
 impl Device {
     fn new() -> Self {
-        Self { entries: Vec::new(), srs: Schedule::new(), history: Vec::new(), state: SyncState::default() }
+        Self { entries: Vec::new(), srs: Schedule::new(), history: Vec::new(), kanji: Schedule::new(), state: SyncState::default() }
     }
 
     fn add(&mut self, value: Value) {
@@ -231,12 +232,15 @@ impl Device {
     async fn sync(&mut self, app: &Router, token: &str, now: i64) {
         let mut req = sync::outgoing(&self.entries, &self.srs, &self.state, now);
         req.history = sync::outgoing_history(&self.history, &self.state);
+        req.kanji_srs = sync::outgoing_kanji(&self.kanji, &self.state);
         let (status, body) = call(app, "POST", "/api/sync", Some(token), Some(serde_json::to_value(&req).unwrap())).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let mut res: SyncResponse = serde_json::from_value(body).unwrap();
         let received = std::mem::take(&mut res.history);
+        let kanji = std::mem::take(&mut res.kanji_srs);
         let mut next = sync::apply(&mut self.entries, &mut self.srs, &self.state, res);
         next.history_sent = sync::apply_history(&mut self.history, &self.state, &req.history, received);
+        sync::apply_kanji(&mut self.kanji, &mut next, kanji);
         self.state = next;
     }
 
@@ -331,6 +335,38 @@ async fn review_answers_reach_every_device() {
 
     let bad = json!({ "cursor": 0, "history": [{ "at": 0, "id": "a", "correct": true }] });
     assert_eq!(call(&app, "POST", "/api/sync", Some(&token), Some(bad)).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn kanji_schedules_reach_every_device() {
+    use sabi_core::srs::{Rating, SrsCard};
+    let Some(app) = app().await else { return };
+    let token = new_user(&app).await;
+    let card = |t: i64| SrsCard::default().review(Rating::Pass, t);
+
+    let mut laptop = Device::new();
+    laptop.kanji = [("食".to_owned(), card(100)), ("学".to_owned(), card(100))].into();
+    laptop.sync(&app, &token, 10).await;
+
+    let mut phone = Device::new();
+    phone.kanji = [("学".to_owned(), card(300))].into();
+    phone.sync(&app, &token, 20).await;
+    assert_eq!(phone.kanji.len(), 2, "phone gets the laptop's 食");
+    assert_eq!(phone.kanji["学"].last_reviewed_at, Some(300), "and keeps its newer 学");
+
+    laptop.sync(&app, &token, 30).await;
+    assert_eq!(laptop.kanji["学"].last_reviewed_at, Some(300), "the newer 学 reaches the laptop");
+    assert!(sync::outgoing_kanji(&laptop.kanji, &laptop.state).is_empty(), "nothing left to send");
+
+    // An older card doesn't overwrite a newer one on the server.
+    let old = json!({ "cursor": 0, "kanjiSrs": { "学": { "interval": 1, "dueAt": 5, "lastReviewedAt": 50 } } });
+    let (status, body) = call(&app, "POST", "/api/sync", Some(&token), Some(old)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["kanjiSrs"]["学"]["lastReviewedAt"], 300, "the server's newer copy comes back");
+
+    for bad in [json!({ "cursor": 0, "kanjiSrs": { "ab": {} } }), json!({ "cursor": 0, "kanjiSrs": { "食べ": {} } })] {
+        assert_eq!(call(&app, "POST", "/api/sync", Some(&token), Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    }
 }
 
 #[tokio::test]

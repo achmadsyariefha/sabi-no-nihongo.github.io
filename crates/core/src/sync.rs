@@ -11,6 +11,10 @@
 //! answers the server hasn't confirmed yet and gets back the ones other
 //! devices sent. An answer is known by its time and word, so one sent twice
 //! is stored once.
+//!
+//! Kanji schedules (`kanjiSrs`, Phase 21) sync like word cards, keyed by the
+//! kanji: whichever was reviewed later wins. They don't depend on a word, so
+//! a kanji keeps its schedule when the words using it are deleted.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +42,8 @@ pub struct SyncRequest {
     pub srs: BTreeMap<String, SrsCard>,
     /// Review answers the server hasn't confirmed (see [`outgoing_history`]).
     pub history: Vec<ReviewEvent>,
+    /// Kanji cards that differ from what the server has (see [`outgoing_kanji`]).
+    pub kanji_srs: BTreeMap<String, SrsCard>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -49,6 +55,8 @@ pub struct SyncResponse {
     pub srs: BTreeMap<String, SrsCard>,
     /// Answers other devices sent since the cursor.
     pub history: Vec<ReviewEvent>,
+    /// Kanji cards changed since the cursor, and the server's copy of each one sent.
+    pub kanji_srs: BTreeMap<String, SrsCard>,
 }
 
 /// What the server is known to have, as of the last sync.
@@ -62,6 +70,8 @@ pub struct SyncState {
     pub srs: BTreeMap<String, i64>,
     /// Every answer up to this time (ms) is on the server.
     pub history_sent: i64,
+    /// Kanji → `lastReviewedAt` (0 if never) the server has.
+    pub kanji_srs: BTreeMap<String, i64>,
 }
 
 fn reviewed_at(card: &SrsCard) -> i64 {
@@ -85,8 +95,9 @@ pub fn outgoing(entries: &[DailyEntry], srs: &Schedule, state: &SyncState, now_m
             .filter(|(id, card)| local_ids.contains(id.as_str()) && state.srs.get(*id) != Some(&reviewed_at(card)))
             .map(|(id, card)| (id.clone(), card.clone()))
             .collect(),
-        // Filled in separately, from the answer history.
+        // Filled in separately (outgoing_history, outgoing_kanji).
         history: Vec::new(),
+        kanji_srs: BTreeMap::new(),
     }
 }
 
@@ -126,6 +137,27 @@ pub fn apply(entries: &mut Vec<DailyEntry>, srs: &mut Schedule, state: &SyncStat
         }
     }
     next
+}
+
+/// Kanji cards that differ from what the server last confirmed.
+pub fn outgoing_kanji(kanji: &Schedule, state: &SyncState) -> BTreeMap<String, SrsCard> {
+    kanji
+        .iter()
+        .filter(|(k, card)| state.kanji_srs.get(*k) != Some(&reviewed_at(card)))
+        .map(|(k, card)| (k.clone(), card.clone()))
+        .collect()
+}
+
+/// Merges kanji cards from the server into `kanji` and records them in
+/// `next` (the state [`apply`] returned). A local card reviewed later is
+/// kept, and goes out next time.
+pub fn apply_kanji(kanji: &mut Schedule, next: &mut SyncState, received: BTreeMap<String, SrsCard>) {
+    for (k, card) in received {
+        next.kanji_srs.insert(k.clone(), reviewed_at(&card));
+        if !kanji.get(&k).is_some_and(|c| reviewed_at(c) > reviewed_at(&card)) {
+            kanji.insert(k, card);
+        }
+    }
 }
 
 /// The answers given since the server last confirmed them.
@@ -188,6 +220,7 @@ mod tests {
             entries: entries.iter().map(|(id, t)| (id.to_string(), *t)).collect(),
             srs: BTreeMap::new(),
             history_sent: 0,
+            kanji_srs: BTreeMap::new(),
         }
     }
 
@@ -258,7 +291,7 @@ mod tests {
             entries: vec![entry("a", 5), entry("from-phone", 6)],
             deleted: vec![Deletion { id: "b".into(), deleted_at: 8 }],
             srs: BTreeMap::from([("a".to_string(), SrsCard::default().review(Rating::Pass, 9))]),
-            history: Vec::new(),
+            ..Default::default()
         };
         let next = apply(&mut list, &mut srs, &st, res);
         let ids: Vec<(&str, i64)> = list.iter().map(|e| (e.id.as_str(), e.updated_at)).collect();
@@ -305,5 +338,30 @@ mod tests {
         assert_eq!(json["deleted"][0]["deletedAt"], 1);
         let back: SyncResponse = serde_json::from_str(r#"{"cursor":4}"#).unwrap();
         assert_eq!(back.cursor, 4);
+    }
+
+    #[test]
+    fn kanji_cards_sync_newest_wins() {
+        let card = |t: i64| SrsCard::default().review(Rating::Pass, t);
+        let mut mine: Schedule = [("食".to_owned(), card(10)), ("学".to_owned(), card(50))].into();
+        let mut st = SyncState::default();
+        assert_eq!(outgoing_kanji(&mine, &st).len(), 2, "nothing confirmed yet");
+
+        // The server has 食 newer from another device, 学 older, and 猫 new.
+        let received: BTreeMap<String, SrsCard> =
+            [("食".to_owned(), card(20)), ("学".to_owned(), card(40)), ("猫".to_owned(), card(30))].into();
+        let mut next = st.clone();
+        apply_kanji(&mut mine, &mut next, received);
+        assert_eq!(mine["食"].last_reviewed_at, Some(20), "server newer");
+        assert_eq!(mine["学"].last_reviewed_at, Some(50), "local newer is kept");
+        assert!(mine.contains_key("猫"));
+        st = next;
+        let out = outgoing_kanji(&mine, &st);
+        assert_eq!(out.keys().collect::<Vec<_>>(), ["学"], "only the card the server doesn't have");
+
+        let json = serde_json::to_value(SyncRequest { kanji_srs: out, ..Default::default() }).unwrap();
+        assert!(json["kanjiSrs"]["学"].is_object());
+        let old: SyncRequest = serde_json::from_str(r#"{"cursor":1}"#).unwrap();
+        assert!(old.kanji_srs.is_empty(), "older apps send no kanji cards");
     }
 }
