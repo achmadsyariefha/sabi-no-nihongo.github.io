@@ -196,7 +196,7 @@ pub fn CalendarPage() -> impl IntoView {
             <Heatmap
                 title="Cards reviewed"
                 unit="reviews"
-                counts=state.review_log
+                counts=state.review_days()
                 palette=Palette::Matcha
                 empty_hint="Cards you review on the Review page show up here."
             />

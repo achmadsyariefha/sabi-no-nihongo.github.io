@@ -66,7 +66,7 @@ JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and 
 
 ## Review
 
-The **Review** page goes through your words as flashcards, or as quizzes the app grades for you (**Ask by**: *Type reading*, kana or romaji; *Pick meaning*, out of four). Use **All**, **Favorites**, or **Due** for spaced repetition. **Your progress** under the card shows how often you answered right over 7 and 30 days, your review streak, the last two weeks, how many words are learned, and the words you miss most. That history stays in this browser; it isn't synced or included in backups.
+The **Review** page goes through your words as flashcards, or as quizzes the app grades for you (**Ask by**: *Type reading*, kana or romaji; *Pick meaning*, out of four). Use **All**, **Favorites**, or **Due** for spaced repetition. **Your progress** under the card shows how often you answered right over 7 and 30 days, your review streak, the last two weeks, how many words are learned, and the words you miss most. If you sync, those answers are synced too, so every device shows the same progress; they aren't included in backup files.
 
 ## Sync server (optional)
 

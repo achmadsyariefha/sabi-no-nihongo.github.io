@@ -601,7 +601,7 @@ pub fn ReviewPage() -> impl IntoView {
             <Show when=move || state.entries.with(|l| !l.is_empty())>
                 <ReviewStatsPanel />
             </Show>
-            <Heatmap title="Cards reviewed" unit="reviews" counts=state.review_log palette=Palette::Matcha />
+            <Heatmap title="Cards reviewed" unit="reviews" counts=state.review_days() palette=Palette::Matcha />
         </div>
     }
 }

@@ -215,12 +215,13 @@ async fn entries_crud_and_isolation() {
 struct Device {
     entries: Vec<DailyEntry>,
     srs: Schedule,
+    history: Vec<sabi_core::history::ReviewEvent>,
     state: SyncState,
 }
 
 impl Device {
     fn new() -> Self {
-        Self { entries: Vec::new(), srs: Schedule::new(), state: SyncState::default() }
+        Self { entries: Vec::new(), srs: Schedule::new(), history: Vec::new(), state: SyncState::default() }
     }
 
     fn add(&mut self, value: Value) {
@@ -228,11 +229,15 @@ impl Device {
     }
 
     async fn sync(&mut self, app: &Router, token: &str, now: i64) {
-        let req = sync::outgoing(&self.entries, &self.srs, &self.state, now);
+        let mut req = sync::outgoing(&self.entries, &self.srs, &self.state, now);
+        req.history = sync::outgoing_history(&self.history, &self.state);
         let (status, body) = call(app, "POST", "/api/sync", Some(token), Some(serde_json::to_value(&req).unwrap())).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let res: SyncResponse = serde_json::from_value(body).unwrap();
-        self.state = sync::apply(&mut self.entries, &mut self.srs, &self.state, res);
+        let mut res: SyncResponse = serde_json::from_value(body).unwrap();
+        let received = std::mem::take(&mut res.history);
+        let mut next = sync::apply(&mut self.entries, &mut self.srs, &self.state, res);
+        next.history_sent = sync::apply_history(&mut self.history, &self.state, &req.history, received);
+        self.state = next;
     }
 
     fn words(&self) -> Vec<(String, String)> {
@@ -289,6 +294,42 @@ async fn two_devices_stay_in_sync() {
 
     // Bad words are refused as a whole.
     let bad = json!({ "cursor": 0, "entries": [{ "id": "x", "date": "nope", "japanese": "x" }] });
+    assert_eq!(call(&app, "POST", "/api/sync", Some(&token), Some(bad)).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn review_answers_reach_every_device() {
+    use sabi_core::history::ReviewEvent;
+    use sabi_core::quiz::QuizMode;
+    let Some(app) = app().await else { return };
+    let token = new_user(&app).await;
+    let answer = |at: i64, id: &str, correct: bool, mode: QuizMode| ReviewEvent { at, id: id.into(), correct, mode };
+
+    let mut laptop = Device::new();
+    laptop.add(word("a", "2026-11-10", "雨", 10));
+    laptop.history = vec![answer(100, "a", true, QuizMode::Flashcards), answer(200, "a", false, QuizMode::TypeReading)];
+    laptop.sync(&app, &token, 20).await;
+
+    let mut phone = Device::new();
+    phone.history = vec![answer(150, "a", true, QuizMode::Choice)];
+    phone.sync(&app, &token, 30).await;
+    assert_eq!(phone.history.iter().map(|e| e.at).collect::<Vec<_>>(), [100, 150, 200], "merged in time order");
+    assert_eq!(phone.history[2].mode, QuizMode::TypeReading, "the mode survives the trip");
+
+    laptop.sync(&app, &token, 40).await;
+    assert_eq!(laptop.history, phone.history, "both devices have every answer");
+
+    // Nothing new: nothing sent, nothing comes back.
+    assert!(sync::outgoing_history(&laptop.history, &laptop.state).is_empty());
+    assert!(sync::outgoing_history(&phone.history, &phone.state).is_empty());
+
+    // An answer sent twice (say, after a lost reply) is stored once.
+    let again = json!({ "cursor": 0, "history": [{ "at": 100, "id": "a", "correct": true, "mode": "flashcards" }] });
+    let (status, body) = call(&app, "POST", "/api/sync", Some(&token), Some(again)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["history"].as_array().unwrap().len(), 2, "the other two, not a copy of the one sent");
+
+    let bad = json!({ "cursor": 0, "history": [{ "at": 0, "id": "a", "correct": true }] });
     assert_eq!(call(&app, "POST", "/api/sync", Some(&token), Some(bad)).await.0, StatusCode::BAD_REQUEST);
 }
 
