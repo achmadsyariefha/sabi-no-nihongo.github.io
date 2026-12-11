@@ -28,6 +28,9 @@ pub fn QuizCard(
     /// Pieces picked so far in "Build the sentence".
     order: RwSignal<Vec<usize>>,
     on_check_order: Callback<()>,
+    /// Answer "Fill the blank" by typing instead of picking.
+    #[prop(optional)]
+    fill_typed: bool,
     typed: RwSignal<String>,
     /// `Some(right)` once answered.
     result: RwSignal<Option<bool>>,
@@ -143,8 +146,7 @@ pub fn QuizCard(
         .into_any(),
     };
 
-    let question = match mode {
-        QuizMode::TypeReading => view! {
+    let typing_form = move |label: &'static str, placeholder: &'static str| view! {
             <form
                 class="w-full max-w-sm mx-auto flex flex-col sm:flex-row gap-2"
                 on:submit=move |ev| {
@@ -152,7 +154,7 @@ pub fn QuizCard(
                     on_check.run(());
                 }
             >
-                <label for="quiz-reading" class="sr-only">"Reading, in kana or romaji"</label>
+                <label for="quiz-reading" class="sr-only">{label}</label>
                 <input
                     id="quiz-reading"
                     node_ref=input_ref
@@ -161,7 +163,7 @@ pub fn QuizCard(
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"
-                    placeholder="Reading: たべる or taberu"
+                    placeholder=placeholder
                     class="flex-1 min-w-0 rounded-xl border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-950 px-4 py-2.5 font-jp text-base text-zinc-900 dark:text-white placeholder:text-zinc-400 disabled:opacity-70"
                     prop:value=move || typed.get()
                     on:input=move |ev| typed.set(event_target_value(&ev))
@@ -185,11 +187,17 @@ pub fn QuizCard(
                     </button>
                 </div>
             </form>
-        }
+        };
+
+    let question = match mode {
+        QuizMode::TypeReading => typing_form("Reading, in kana or romaji", "Reading: たべる or taberu")
         .into_any(),
         QuizMode::Choice | QuizMode::Listen => {
             let Choice { options, answer } = choice.unwrap_or(Choice { options: Vec::new(), answer: 0 });
             options_list(options, answer, false, "Pick the meaning", result, picked, on_pick).into_any()
+        }
+        QuizMode::FillBlank if fill_typed => {
+            typing_form("The hidden word, in Japanese, kana or romaji", "The word: 飲む, のむ or nomu").into_any()
         }
         QuizMode::FillBlank => {
             let (options, answer) = fill.map(|f| (f.options, f.answer)).unwrap_or_default();
@@ -212,7 +220,7 @@ pub fn QuizCard(
                 ("bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60", IconName::CircleX, "Not quite")
             };
             let title_class = if right { "text-matcha-700 dark:text-matcha-300" } else { "text-rose-700 dark:text-rose-300" };
-            let wrong_reading = (!right && mode == QuizMode::TypeReading).then(|| typed.get().trim().to_owned()).filter(|t| !t.is_empty());
+            let wrong_reading = (!right && (mode == QuizMode::TypeReading || (mode == QuizMode::FillBlank && fill_typed))).then(|| typed.get().trim().to_owned()).filter(|t| !t.is_empty());
             Some(view! {
                 <div class=format!("w-full max-w-md mx-auto rounded-2xl border p-4 text-left space-y-1 {box_class}") role="status">
                     <p class=format!("flex items-center gap-1.5 text-sm font-bold {title_class}")>

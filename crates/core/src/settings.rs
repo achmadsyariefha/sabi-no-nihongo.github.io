@@ -62,6 +62,8 @@ pub struct Settings {
     pub auto_play: bool,
     /// The daily reminder (Phase 18).
     pub reminder: ReminderSettings,
+    /// Answer "Fill blank" by typing the word instead of picking it (Phase 19).
+    pub fill_blank_typed: bool,
 }
 
 impl Theme {
@@ -96,7 +98,7 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140}}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false}"#
         );
     }
 
