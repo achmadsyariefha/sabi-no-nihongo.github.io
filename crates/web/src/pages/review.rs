@@ -116,6 +116,7 @@ pub fn ReviewPage() -> impl IntoView {
     let current_id = Memo::new(move |_| current.with(|c| c.as_ref().map(|c| c.id.clone())));
     let asked = RwSignal::new(0u32);
     let typed = RwSignal::new(String::new());
+    let hints = RwSignal::new(0u8);
     let result = RwSignal::new(None::<bool>);
     let picked = RwSignal::new(None::<usize>);
     let choice = Memo::new(move |_| {
@@ -209,6 +210,7 @@ pub fn ReviewPage() -> impl IntoView {
         asked.track();
         mode();
         typed.set(String::new());
+        hints.set(0);
         result.set(None);
         picked.set(None);
         order.set(Vec::new());
@@ -246,7 +248,12 @@ pub fn ReviewPage() -> impl IntoView {
     // 1 / 2 answer in either mode.
     let answer = move |known: bool| {
         if filter() == ReviewFilter::Due {
-            rate(if known { Rating::Pass } else { Rating::Fail });
+            // A right answer that needed a hint is a shorter step.
+            rate(match (known, hints.get_untracked() > 0) {
+                (false, _) => Rating::Fail,
+                (true, true) => Rating::Hard,
+                (true, false) => Rating::Pass,
+            });
         } else {
             mark(if known { Mark::Known } else { Mark::NeedReview });
         }
@@ -552,6 +559,7 @@ pub fn ReviewPage() -> impl IntoView {
                 on_check_order=Callback::new(move |_| check_order())
                 fill_typed=state.fill_blank_typed()
                 typed
+                hints
                 result
                 picked
                 info=info.unwrap_or_default()

@@ -262,7 +262,7 @@ impl AppState {
             let next = s.get(id).cloned().unwrap_or_default().review(rating, now);
             s.insert(id.to_owned(), next);
         });
-        self.record_answer(id, rating == Rating::Pass);
+        self.record_answer(id, rating != Rating::Fail);
     }
 
     /// Reviews per day on this device or, through sync, on others.

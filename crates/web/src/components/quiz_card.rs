@@ -5,7 +5,7 @@
 use leptos::html::{Button, Input};
 use leptos::prelude::*;
 use sabi_core::DailyEntry;
-use sabi_core::quiz::{Choice, QuizMode};
+use sabi_core::quiz::{self, Choice, MAX_HINTS, QuizMode};
 use sabi_core::sentence::{BuildSentence, FillBlank};
 
 use crate::components::icon::{Icon, IconName};
@@ -32,6 +32,8 @@ pub fn QuizCard(
     #[prop(optional)]
     fill_typed: bool,
     typed: RwSignal<String>,
+    /// Hints shown so far for a typed answer (Phase 23).
+    hints: RwSignal<u8>,
     /// `Some(right)` once answered.
     result: RwSignal<Option<bool>>,
     picked: RwSignal<Option<usize>>,
@@ -62,6 +64,12 @@ pub fn QuizCard(
     });
 
     let answered = move || result.get().is_some();
+    // What a hint spells out; Fill blank can fall back to the word itself.
+    let hint_answer = quiz::hint_answer(&card, mode == QuizMode::FillBlank);
+    let hint_text = {
+        let answer = hint_answer.clone();
+        move || answer.as_deref().and_then(|a| quiz::hint(a, hints.get()))
+    };
     let reading = card.reading.clone();
     let show_reading_in_prompt = mode == QuizMode::Choice && !reading.is_empty();
     // The sentence, its translation and its Tatoeba page, shown once answered.
@@ -146,6 +154,8 @@ pub fn QuizCard(
         .into_any(),
     };
 
+    let has_hint = hint_answer.is_some();
+    let hint_used_up = move || answered() || hints.get() >= MAX_HINTS;
     let typing_form = move |label: &'static str, placeholder: &'static str| view! {
             <form
                 class="w-full max-w-sm mx-auto flex flex-col sm:flex-row gap-2"
@@ -177,6 +187,25 @@ pub fn QuizCard(
                     >
                         "Check"
                     </button>
+                    {has_hint
+                        .then(|| {
+                            view! {
+                                <button
+                                    type="button"
+                                    class="flex-1 sm:flex-none px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
+                                    disabled=hint_used_up
+                                    title="Shows the first kana, then how long the answer is"
+                                    on:click=move |_| {
+                                        hints.update(|h| *h = (*h + 1).min(MAX_HINTS));
+                                        if let Some(i) = input_ref.get_untracked() {
+                                            let _ = i.focus();
+                                        }
+                                    }
+                                >
+                                    {move || if hints.get() == 0 { "Hint".to_owned() } else { format!("Hint {}/{MAX_HINTS}", hints.get()) }}
+                                </button>
+                            }
+                        })}
                     <button
                         type="button"
                         class="flex-1 sm:flex-none px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
@@ -187,6 +216,19 @@ pub fn QuizCard(
                     </button>
                 </div>
             </form>
+            {move || {
+                (!answered())
+                    .then(&hint_text)
+                    .flatten()
+                    .map(|h| {
+                        view! {
+                            <p class="mt-2 text-center text-sm text-zinc-500 dark:text-dim-400" aria-live="polite">
+                                "Hint: "
+                                <span class="font-jp text-base font-semibold tracking-wider text-sakura-600 dark:text-sakura-400">{h}</span>
+                            </p>
+                        }
+                    })
+            }}
         };
 
     let question = match mode {
@@ -215,7 +257,8 @@ pub fn QuizCard(
         move || {
             let right = result.get()?;
             let (box_class, icon, title) = if right {
-                ("bg-matcha-50 dark:bg-matcha-900/30 border-matcha-200 dark:border-matcha-900/60", IconName::CircleCheck, "Right!")
+                let title = if hints.get() > 0 { "Right, with a hint" } else { "Right!" };
+                ("bg-matcha-50 dark:bg-matcha-900/30 border-matcha-200 dark:border-matcha-900/60", IconName::CircleCheck, title)
             } else {
                 ("bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60", IconName::CircleX, "Not quite")
             };
