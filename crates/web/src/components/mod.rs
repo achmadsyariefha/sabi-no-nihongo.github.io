@@ -9,6 +9,7 @@ pub mod entry_form;
 pub mod footer;
 pub mod heatmap;
 pub mod icon;
+pub mod jlpt_badge;
 pub mod navbar;
 pub mod quiz_card;
 pub mod review_stats;

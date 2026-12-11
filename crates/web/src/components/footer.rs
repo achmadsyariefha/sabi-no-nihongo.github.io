@@ -45,7 +45,16 @@ pub fn Footer() -> impl IntoView {
                 >
                     "Tatoeba"
                 </a>
-                " (CC BY 2.0 FR)."
+                " (CC BY 2.0 FR). JLPT levels from Jonathan Waller's lists (CC BY) via "
+                <a
+                    href="https://github.com/jamsinclair/open-anki-jlpt-decks"
+                    target="_blank"
+                    rel="noopener"
+                    class="underline hover:text-zinc-700 dark:hover:text-dim-300"
+                >
+                    "open-anki-jlpt-decks"
+                </a>
+                " (MIT); unofficial, as the JLPT publishes no word lists."
             </p>
         </footer>
     }

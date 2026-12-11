@@ -4,6 +4,7 @@ use leptos::prelude::*;
 use sabi_core::DailyEntry;
 
 use crate::components::icon::{Icon, IconName};
+use crate::components::jlpt_badge::JlptBadge;
 use crate::services::speech;
 use crate::state::use_app_state;
 
@@ -25,6 +26,10 @@ pub fn EntryCard(
     let id = StoredValue::new(entry.id.clone());
     let japanese = StoredValue::new(entry.japanese.clone());
     let is_favorite = entry.is_favorite;
+    let level = Signal::derive({
+        let entry = entry.clone();
+        move || state.level_of(&entry)
+    });
     let no_speech = !speech::is_supported();
 
     let speak = move |_| {
@@ -104,7 +109,10 @@ pub fn EntryCard(
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
                         <p class="font-jp-serif text-2xl font-bold text-zinc-900 dark:text-white break-words">{entry.japanese.clone()}</p>
-                        <p class="font-jp text-sm text-sakura-600 dark:text-sakura-400">{entry.reading.clone()}</p>
+                        <p class="flex flex-wrap items-center gap-x-2 font-jp text-sm text-sakura-600 dark:text-sakura-400">
+                            {entry.reading.clone()}
+                            <JlptBadge level />
+                        </p>
                     </div>
                     {is_favorite.then(|| view! { <Icon name=IconName::Star class="w-4 h-4 shrink-0 mt-2 fill-current text-amber-400" /> })}
                 </div>
@@ -148,7 +156,10 @@ pub fn EntryCard(
                 <p class="font-jp-serif text-5xl sm:text-6xl font-bold text-zinc-900 dark:text-white break-words leading-tight">
                     {entry.japanese.clone()}
                 </p>
-                <p class="mt-3 font-jp text-lg text-sakura-600 dark:text-sakura-400">{entry.reading.clone()}</p>
+                <p class="mt-3 flex flex-wrap items-center justify-center gap-x-2 font-jp text-lg text-sakura-600 dark:text-sakura-400">
+                    {entry.reading.clone()}
+                    <JlptBadge level />
+                </p>
                 {entry.romaji.clone().map(|r| view! { <p class="text-sm text-zinc-400 dark:text-dim-500">{r}</p> })}
                 <p class="mt-4 text-lg sm:text-xl text-zinc-800 dark:text-dim-100">{entry.translation.clone()}</p>
             </div>

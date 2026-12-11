@@ -4,8 +4,8 @@ use leptos::prelude::*;
 #[component]
 pub fn EmptyState(
     kanji: &'static str,
-    title: &'static str,
-    message: &'static str,
+    #[prop(into)] title: String,
+    #[prop(into)] message: String,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     view! {

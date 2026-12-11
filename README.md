@@ -46,6 +46,8 @@ Each result also shows its kanji; tap one for its stroke count, school grade, re
 
 About 14,300 of the words have **example sentences** (up to three each, about 28,000 sentences from [Tatoeba](https://tatoeba.org)): open *Example sentences* under a result, then *Use with this sentence* to fill in the word and the form's example fields. That list (about 1.5 MB compressed) is downloaded the first time someone opens a word's examples.
 
+Words on the JLPT lists show their level (**N5**–**N1**) in lookup results, on saved words in the Vault, on Today and on review cards. The Vault can be filtered by level, and the Review page has a **JLPT** choice that narrows any deck (All, Favorites or Due) to one level. A word on more than one list gets the easiest level. The levels list (about 7,600 words, 70 KB compressed) loads in the background when the app starts. The JLPT itself publishes no official word lists, so these levels come from Jonathan Waller's widely used lists and are a guide, not a guarantee.
+
 To update them, download `jmdict-eng-common-*.json.zip` and `kanjidic2-en-*.json.zip` from [jmdict-simplified releases](https://github.com/scriptin/jmdict-simplified/releases), unzip them, and run from the repo root:
 
 ```bash
@@ -62,7 +64,15 @@ cargo run --release -p sabi-dict-build -- examples path/to/jpn_indices.csv path/
 
 It writes `public/dict/examples-tatoeba-<date>.tsv` (named after the export date) and updates the `sabi-examples` tag.
 
-JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance with the Group's [licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0). The word and kanji lists in `public/dict` are under the same licence. The example sentences are from the [Tatoeba](https://tatoeba.org) corpus, under [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/); each links to its page on Tatoeba. The app credits all three in the footer and under the lookup box.
+To update the JLPT levels (also after the word list), download `n5.csv` … `n1.csv` from [open-anki-jlpt-decks](https://github.com/jamsinclair/open-anki-jlpt-decks/tree/main/src) and run:
+
+```bash
+cargo run --release -p sabi-dict-build -- jlpt path/to/n5.csv path/to/n4.csv path/to/n3.csv path/to/n2.csv path/to/n1.csv
+```
+
+The level is taken from each file's name. It writes `public/dict/jlpt-waller-<date>.tsv` and updates the `sabi-jlpt` tag; rows for prefixes and suffixes (`～的`) are skipped.
+
+JMdict and KANJIDIC are the property of the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/), used in conformance with the Group's [licence](https://www.edrdg.org/edrdg/licence.html) (CC BY-SA 4.0). The word and kanji lists in `public/dict` are under the same licence. The example sentences are from the [Tatoeba](https://tatoeba.org) corpus, under [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/); each links to its page on Tatoeba. The JLPT levels are from [Jonathan Waller's JLPT lists](http://www.tanos.co.uk/jlpt/) (CC BY), as packaged by [open-anki-jlpt-decks](https://github.com/jamsinclair/open-anki-jlpt-decks) (MIT). The app credits all of them in the footer and under the lookup box.
 
 ## Review
 

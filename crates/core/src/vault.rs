@@ -7,16 +7,22 @@ pub struct VaultFilter {
     pub query: String,
     pub tag: Option<String>,
     pub favorites_only: bool,
+    /// Only words at this JLPT level (5 = N5).
+    pub level: Option<u8>,
 }
 
 impl VaultFilter {
     pub fn is_active(&self) -> bool {
-        !self.query.trim().is_empty() || self.tag.is_some() || self.favorites_only
+        !self.query.trim().is_empty() || self.tag.is_some() || self.favorites_only || self.level.is_some()
     }
 
     /// Case-insensitive match on any text field; every filter must match.
-    pub fn matches(&self, e: &DailyEntry) -> bool {
+    /// `level` is the word's JLPT level, if known.
+    pub fn matches(&self, e: &DailyEntry, level: Option<u8>) -> bool {
         if self.favorites_only && !e.is_favorite {
+            return false;
+        }
+        if self.level.is_some() && level != self.level {
             return false;
         }
         if let Some(tag) = &self.tag
@@ -44,8 +50,9 @@ impl VaultFilter {
         .any(|field| field.to_lowercase().contains(&q))
     }
 
-    pub fn apply<'a>(&self, entries: &'a [DailyEntry]) -> Vec<&'a DailyEntry> {
-        entries.iter().filter(|e| self.matches(e)).collect()
+    /// `level_of` gives a word's JLPT level, if known.
+    pub fn apply<'a>(&self, entries: &'a [DailyEntry], level_of: impl Fn(&DailyEntry) -> Option<u8>) -> Vec<&'a DailyEntry> {
+        entries.iter().filter(|e| self.matches(e, if self.level.is_some() { level_of(e) } else { None })).collect()
     }
 }
 
@@ -87,7 +94,7 @@ mod tests {
     }
 
     fn ids(f: &VaultFilter) -> Vec<String> {
-        f.apply(&list()).into_iter().map(|e| e.japanese.clone()).collect()
+        f.apply(&list(), |e| (e.japanese == "猫").then_some(5)).into_iter().map(|e| e.japanese.clone()).collect()
     }
 
     #[test]
@@ -110,6 +117,14 @@ mod tests {
         assert_eq!(ids(&f), vec!["木漏れ日", "一期一会"]);
         let f = VaultFilter { tag: Some("Daily Life".into()), favorites_only: true, ..Default::default() };
         assert!(ids(&f).is_empty());
+    }
+
+    #[test]
+    fn level_filter() {
+        let f = VaultFilter { level: Some(5), ..Default::default() };
+        assert!(f.is_active());
+        assert_eq!(ids(&f), vec!["猫"]);
+        assert!(ids(&VaultFilter { level: Some(1), ..Default::default() }).is_empty());
     }
 
     #[test]

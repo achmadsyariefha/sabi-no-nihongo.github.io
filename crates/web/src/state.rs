@@ -38,7 +38,7 @@ pub struct AppState {
     /// Flashcards reviewed per day (filled by the Review page).
     pub review_log: RwSignal<DayCounts>,
     /// Every answer on the Review page (newest last), for the stats.
-    /// Kept on this device only.
+    /// Synced when signed in.
     pub history: RwSignal<Vec<ReviewEvent>>,
     /// Today's flashcard progress; starts over at local midnight.
     pub review: RwSignal<ReviewSession>,
@@ -52,6 +52,8 @@ pub struct AppState {
     pub celebrate: RwSignal<u32>,
     /// Optional sync with a server (see `crate::sync`).
     pub sync: SyncSignals,
+    /// JLPT levels, once loaded (see [`AppState::load_jlpt`]).
+    pub jlpt: RwSignal<Option<std::sync::Arc<sabi_core::jlpt::JlptList>>>,
 }
 
 impl AppState {
@@ -124,7 +126,23 @@ impl AppState {
             due_count,
             celebrate: RwSignal::new(0),
             sync: SyncSignals::load(),
+            jlpt: RwSignal::new(None),
         }
+    }
+
+    /// Loads the JLPT levels in the background.
+    pub fn load_jlpt(self) {
+        leptos::task::spawn_local(async move {
+            if let Some(list) = crate::services::dictionary::load_jlpt().await {
+                self.jlpt.set(Some(list));
+            }
+        });
+    }
+
+    /// A saved word's JLPT level, if it's on the lists. Reactive: `None`
+    /// until the levels have loaded.
+    pub fn level_of(self, e: &DailyEntry) -> Option<u8> {
+        self.jlpt.with(|j| j.as_ref().and_then(|j| j.level_of(&e.japanese, &e.reading)))
     }
 
     /// Keeps the `dark` class on <html> in sync with the theme.

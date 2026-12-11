@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app, and vice versa |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12.
 
 ### 1.1 Decisions
 
@@ -60,7 +60,7 @@ Alternatives considered: **Dioxus** (good, but heavier and more opinionated abou
    - Favorite toggle, optional example sentence (JP / reading / translation)
    - 🔊 pronunciation button; prev/next when a day has several words
    - Logging is locked to today; past entries can be edited
-2. **Vault** — searchable, filterable list of all words (text search, tag filter, favorites only), edit / delete.
+2. **Vault** — searchable, filterable list of all words (text search, tag filter, favorites only, JLPT level since Phase 12), edit / delete.
 3. **Calendar** — month grid marking logged days, pick a day to see its words; activity heatmaps for words added and cards reviewed.
 4. **Review** — flashcards (all or favorites), "Known" / "Need review", progress autosaves and resets at the day boundary; each review is counted in the review log.
 5. **Backup** — export JSON, CSV (UTF-8 BOM, Excel-friendly), Anki TSV; import JSON with validation; offer export before reset.
@@ -119,9 +119,10 @@ sabi-no-nihongo.github.io/
     │       ├── deinflect.rs   # 食べなかった → 食べる (Phase 8)
     │       ├── kanji.rs       # kanji list: strokes, grade, readings (Phase 8)
     │       ├── examples.rs    # Tatoeba sentences per word + index-line parser (Phase 10)
+    │       ├── jlpt.rs        # JLPT N5–N1 list: parse, clean rows, level lookup (Phase 12)
     │       ├── romaji.rs      # kana ↔ Hepburn romaji (Phase 6, 8)
     │       └── proverbs.rs    # DAILY_PROVERBS (no sample entries)
-    ├── dict-build/            # builds public/dict from jmdict-simplified and Tatoeba (Phase 6, 8, 10)
+    ├── dict-build/            # builds public/dict from jmdict-simplified, Tatoeba and JLPT lists (Phase 6, 8, 10, 12)
     └── web/                   # sabi-web: Leptos app
         └── src/
             ├── main.rs        # mount_to_body(App)
@@ -199,6 +200,7 @@ pub struct StreakStats {
 pub struct ReviewSession {
     pub date_key: DateKey,
     pub filter: ReviewFilter,          // All | Favorites
+    pub level: Option<u8>,             // JLPT level, on top of the filter (Phase 12)
     pub current_index: usize,
     pub known: Vec<String>,
     pub need_review: Vec<String>,
@@ -351,6 +353,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **9 — Learning extras** | Review can ask by typing the reading or picking the meaning (`core::quiz`); every answer is kept (`core::history`) for a "Your progress" panel: accuracy, review streak, two-week chart, schedule stages, words missed most (see §16) |
 | **10 — Example sentences** | Up to 3 Tatoeba sentences per dictionary word (`core::examples`, built by `dict-build examples`), shown under lookup results and usable as the entry's example (see §17) |
 | **11 — Synced review history** | Review answers travel with sync (`review_history` table, `core::sync::outgoing_history` / `apply_history`), so **Your progress**, the review streak and the reviewed-cards calendar match on every device (see §18) |
+| **12 — JLPT levels** | N5–N1 badges on lookup results, saved words and review cards from an unofficial JLPT list (`core::jlpt`, built by `dict-build jlpt`); filter the Vault and Review by level (see §19) |
 
 ---
 
@@ -483,6 +486,17 @@ Phase 9 kept answers on the device, so **Your progress** differed between a phon
 | Streak and calendar | The review streak and the **Cards reviewed** calendars use `history::review_days`: per day, this device's review log or the synced answers, whichever is higher. So a day reviewed on another device counts, and days logged before Phase 9 still count |
 | Not synced | The daily review session (which card you're on), settings and custom tags stay per device. Backup files still contain words only |
 
-## 19. Open questions
+## 19. JLPT levels (Phase 12)
+
+The JLPT publishes no official vocabulary lists, so levels come from Jonathan Waller's lists (tanos.co.uk, CC BY), as CSVs from open-anki-jlpt-decks (MIT).
+
+| Concern | Choice |
+|---|---|
+| Data | `public/dict/jlpt-waller-<date>.tsv`, named by `<meta name="sabi-jlpt">`. One word per line: `level`, spellings, readings. `dict-build jlpt` strips notes in brackets, skips prefix/suffix rows (`～的`), and where a row matches a dictionary word (same reading, and a shared spelling or a kana-only word) writes that word's full spellings and readings, so other spellings match too. A word on several lists keeps the easiest level. About 7,600 words, 70 KB compressed |
+| Lookup | `JlptList::level_of_word` for dictionary results (readings must overlap; spellings too unless either side is kana-only). `level_of(japanese, reading)` for saved words: a kana spelling matches by reading, a kanji spelling must be on the list with a matching reading |
+| Loading | Fetched in the background at start-up (`AppState::jlpt`), because saved words show levels too; everything works without it, the badges and filters just don't appear. Cached offline by the service worker like the other lists |
+| Storage | Nothing new on words: the level is looked up, not saved, so it follows list updates and needs no sync or server change. The Vault level filter is page state; the Review level is kept in `ReviewSession.level` (serde default) and narrows All, Favorites or Due |
+
+## 20. Open questions
 
 None blocking. Decisions are recorded in §1.1.

@@ -4,6 +4,7 @@
 //! ```text
 //! cargo run -p sabi-dict-build -- jmdict-eng-common-<version>.json [kanjidic2-en-<version>.json]
 //! cargo run -p sabi-dict-build -- examples jpn_indices.csv jpn_sentences.tsv eng_sentences.tsv
+//! cargo run -p sabi-dict-build -- jlpt n5.csv n4.csv n3.csv n2.csv n1.csv
 //! ```
 //!
 //! Download the `jmdict-eng-common-*.json.zip` and `kanjidic2-en-*.json.zip`
@@ -20,6 +21,11 @@
 //! <https://downloads.tatoeba.org/exports/> and unpack them. The tool
 //! matches sentences to the current word list and writes
 //! `public/dict/examples-tatoeba-<date>.tsv`.
+//!
+//! For `jlpt`, download `src/n1.csv` … `src/n5.csv` from
+//! <https://github.com/jamsinclair/open-anki-jlpt-decks> (keep the names:
+//! they give the level). The tool matches them to the current word list and
+//! writes `public/dict/jlpt-waller-<date>.tsv`.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -27,6 +33,8 @@ use std::path::{Path, PathBuf};
 
 use sabi_core::dict::{Dictionary, HEADER, Word};
 use sabi_core::examples::{self, Example, ExampleList};
+use sabi_core::jlpt::{JlptList, JlptWord, clean_row};
+use sabi_core::romaji::to_hiragana;
 use sabi_core::kanji::{self, Kanji, KanjiList};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -36,6 +44,7 @@ const INDEX_HTML: &str = "index.html";
 const META_NAME: &str = "sabi-dict";
 const KANJI_META_NAME: &str = "sabi-kanji";
 const EXAMPLES_META_NAME: &str = "sabi-examples";
+const JLPT_META_NAME: &str = "sabi-jlpt";
 /// Sentences kept per word, and the longest one kept (in characters).
 const MAX_EXAMPLES: usize = 3;
 const MAX_SENTENCE_CHARS: usize = 45;
@@ -152,6 +161,14 @@ fn run() -> Result<(), String> {
             [indices, japanese, english] => build_examples(indices, japanese, english),
             _ => Err("usage: cargo run -p sabi-dict-build -- examples jpn_indices.csv jpn_sentences.tsv eng_sentences.tsv\n\
                       Download them from https://downloads.tatoeba.org/exports/"
+                .into()),
+        };
+    }
+    if inputs.first().is_some_and(|a| a.as_os_str() == "jlpt") {
+        return match &inputs[1..] {
+            lists if !lists.is_empty() => build_jlpt(lists),
+            _ => Err("usage: cargo run -p sabi-dict-build -- jlpt n5.csv n4.csv n3.csv n2.csv n1.csv\n\
+                      Download them from https://github.com/jamsinclair/open-anki-jlpt-decks/tree/main/src"
                 .into()),
         };
     }
@@ -452,6 +469,117 @@ fn build_examples(indices: &Path, japanese: &Path, english: &Path) -> Result<(),
         sentences.len(),
         word_lines.len(),
         words.len(),
+        text.len() / 1024,
+        out.display()
+    );
+    Ok(())
+}
+
+/// The JLPT level of a list file named like `n5.csv`.
+fn level_from_name(path: &Path) -> Result<u8, String> {
+    let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
+    name.strip_prefix('n')
+        .and_then(|n| n.parse().ok())
+        .filter(|l| (1..=5).contains(l))
+        .ok_or(format!("{}: name the file n1.csv … n5.csv so its level is known", path.display()))
+}
+
+/// Fields of one CSV line, with "quoted, fields" kept together.
+fn csv_fields(line: &str) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let mut quoted = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                fields.last_mut().expect("one field").push('"');
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => fields.push(String::new()),
+            _ => fields.last_mut().expect("one field").push(c),
+        }
+    }
+    fields
+}
+
+/// Matches the JLPT lists to the word list and writes `jlpt-waller-<date>.tsv`.
+/// A matched word is written with all its spellings and readings, so a word
+/// saved under another spelling still gets its level; unmatched rows are
+/// kept as they are. A word on several lists gets the easiest level.
+fn build_jlpt(lists: &[PathBuf]) -> Result<(), String> {
+    let words = current_words()?;
+    let mut by_reading: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, w) in words.iter().enumerate() {
+        for r in &w.readings {
+            by_reading.entry(to_hiragana(r)).or_default().push(i);
+        }
+    }
+
+    let mut levels: HashMap<(Vec<String>, Vec<String>), u8> = HashMap::new();
+    let (mut rows, mut skipped, mut matched) = (0, 0, 0);
+    for path in lists {
+        let level = level_from_name(path)?;
+        let text = fs::read_to_string(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+        for line in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+            rows += 1;
+            let fields = csv_fields(line);
+            let Some((written, readings)) = clean_row(&fields[0], fields.get(1).map_or("", String::as_str)) else {
+                skipped += 1;
+                continue;
+            };
+            let keys: Vec<String> = readings.iter().map(|r| to_hiragana(r)).collect();
+            let found: Vec<&Word> = keys
+                .iter()
+                .flat_map(|k| by_reading.get(k).into_iter().flatten())
+                .map(|&i| &words[i])
+                .filter(|w| {
+                    if written.is_empty() {
+                        w.written.is_empty() || w.usually_kana
+                    } else {
+                        written.iter().any(|f| w.written.contains(f))
+                    }
+                })
+                .collect();
+            let entries: Vec<(Vec<String>, Vec<String>)> = if found.is_empty() {
+                vec![(written, readings)]
+            } else {
+                matched += 1;
+                found.iter().map(|w| (w.written.clone(), w.readings.clone())).collect()
+            };
+            for e in entries {
+                let best = levels.entry(e).or_insert(level);
+                *best = (*best).max(level);
+            }
+        }
+    }
+
+    let mut list: Vec<JlptWord> =
+        levels.into_iter().map(|((written, readings), level)| JlptWord { level, written, readings }).collect();
+    list.sort_by(|a, b| b.level.cmp(&a.level).then_with(|| a.readings.cmp(&b.readings)).then_with(|| a.written.cmp(&b.written)));
+
+    let date = file_date(&lists[0]);
+    let text = JlptList::to_text(
+        &list,
+        &format!(
+            "# JLPT levels (5 = N5, easiest, to 1 = N1) from Jonathan Waller's JLPT lists (CC BY, tanos.co.uk),\n\
+             # as kept by open-anki-jlpt-decks (MIT, https://github.com/jamsinclair/open-anki-jlpt-decks), downloaded {date}.\n\
+             # Unofficial: the JLPT has published no word lists since 2010. Generated by crates/dict-build. Do not edit by hand.\n"
+        ),
+    );
+    if JlptList::parse(&text)?.len() != list.len() {
+        return Err("the JLPT list did not read back the same".into());
+    }
+
+    let name = format!("jlpt-waller-{date}.tsv");
+    fs::create_dir_all(OUT_DIR).map_err(|e| format!("could not create {OUT_DIR}: {e}"))?;
+    remove_old_lists(Path::new(OUT_DIR), "jlpt-", &name)?;
+    let out = Path::new(OUT_DIR).join(&name);
+    fs::write(&out, &text).map_err(|e| format!("could not write {}: {e}", out.display()))?;
+    point_index_at(JLPT_META_NAME, &format!("dict/{name}"))?;
+    println!(
+        "{rows} rows ({skipped} prefixes/suffixes skipped), {matched} matched to the word list → {} words, {} KB → {}",
+        list.len(),
         text.len() / 1024,
         out.display()
     );

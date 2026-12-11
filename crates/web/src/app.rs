@@ -15,6 +15,7 @@ pub fn App() -> impl IntoView {
     let state = AppState::load();
     state.sync_theme();
     state.start_sync();
+    state.load_jlpt();
     provide_context(state);
 
     view! {

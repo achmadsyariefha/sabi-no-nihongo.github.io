@@ -8,6 +8,8 @@
 //!
 //! Example sentences (`<meta name="sabi-examples">`, about 1.5 MB) are
 //! fetched separately, the first time someone opens a word's examples.
+//! JLPT levels (`<meta name="sabi-jlpt">`, about 70 KB) load in the
+//! background when the app starts, since saved words show them too.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -15,6 +17,7 @@ use std::rc::Rc;
 use leptos::prelude::*;
 use sabi_core::dict::Dictionary;
 use sabi_core::examples::ExampleList;
+use sabi_core::jlpt::JlptList;
 use sabi_core::kanji::KanjiList;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
@@ -41,6 +44,19 @@ pub async fn load_examples() -> Result<Rc<ExampleList>, String> {
     let list = Rc::new(ExampleList::parse(&text)?);
     EXAMPLES.with(|e| *e.borrow_mut() = Some(list.clone()));
     Ok(list)
+}
+
+/// Loads the JLPT levels. `None` if this build has none or loading failed
+/// (levels are extra: everything works without them).
+pub async fn load_jlpt() -> Option<std::sync::Arc<JlptList>> {
+    let href = meta("sabi-jlpt")?;
+    match fetch_text(&href).await.map_err(|e| format!("{e:?}")).and_then(|t| JlptList::parse(&t)) {
+        Ok(list) => Some(std::sync::Arc::new(list)),
+        Err(err) => {
+            leptos::logging::warn!("JLPT levels not loaded: {err}");
+            None
+        }
+    }
 }
 
 /// The word list if it has been loaded already.

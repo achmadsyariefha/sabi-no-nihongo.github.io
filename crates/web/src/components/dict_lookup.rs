@@ -14,7 +14,9 @@ use sabi_core::kanji::Kanji;
 use sabi_core::romaji::{from_romaji, to_romaji};
 
 use crate::components::icon::{Icon, IconName};
+use crate::components::jlpt_badge::JlptBadge;
 use crate::services::dictionary;
+use crate::state::use_app_state;
 
 const INPUT: &str = "w-full rounded-xl border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-950 pl-9 pr-3 py-2 text-sm text-zinc-900 dark:text-dim-100 placeholder:text-zinc-400 dark:placeholder:text-dim-600 focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800";
 /// Senses shown per result; the rest are in the dictionary but rarely needed.
@@ -80,6 +82,7 @@ fn fill(draft: &mut EntryDraft, word: &Word) {
 
 #[component]
 pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
+    let state = use_app_state();
     let query = RwSignal::new(String::new());
     let status = RwSignal::new(if dictionary::loaded().is_some() { Status::Ready } else { Status::Idle });
     let filled = RwSignal::new(None::<String>);
@@ -271,6 +274,10 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
                                                     </span>
                                                 }
                                             })}
+                                        <JlptBadge level=Signal::derive({
+                                            let word = word.clone();
+                                            move || state.jlpt.with(|j| j.as_ref().and_then(|j| j.level_of_word(&word)))
+                                        }) />
                                         {(!pos.is_empty())
                                             .then(|| {
                                                 view! {
@@ -371,7 +378,7 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
                 </a> ", CC BY-SA 4.0. Examples: "
                 <a href="https://tatoeba.org" target="_blank" rel="noopener" class="underline hover:text-zinc-600 dark:hover:text-dim-300">
                     "Tatoeba"
-                </a> ", CC BY 2.0 FR"
+                </a> ", CC BY 2.0 FR. JLPT levels: Jonathan Waller's lists, CC BY (unofficial)"
             </p>
         </div>
     }
