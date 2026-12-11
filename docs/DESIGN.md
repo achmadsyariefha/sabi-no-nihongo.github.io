@@ -364,6 +364,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **18 — Daily reminders** | An optional daily notification at a chosen time when today's goal isn't met or cards are due (see §25) |
 | **19 — Typing in Fill blank** | Fill blank can be answered by typing; Build splits long kana stretches at particles (see §26) |
 | **20 — Kanji in spaced repetition** | Each kanji gets its own SM-2 schedule; the kanji quiz asks due kanji first and shows due/learned counts (see §27) |
+| **21 — Sync the kanji schedule** | Kanji cards travel with sync (`kanji_reviews` table, `core::sync::outgoing_kanji` / `apply_kanji`), newest review wins (see §28) |
 
 ---
 
@@ -583,13 +584,22 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| Schedule | `kanji::KanjiSchedule`: an SM-2 `Schedule` keyed by the kanji itself, same rules as words (`SrsCard::review`). Stored per device in `sabi.kanjiSrs.v1`; not synced. Kanji that drop out of your words keep their schedule, so it comes back if the word is added again |
+| Schedule | `kanji::KanjiSchedule`: an SM-2 `Schedule` keyed by the kanji itself, same rules as words (`SrsCard::review`). Stored in `sabi.kanjiSrs.v1`; synced since Phase 21 (§28). Kanji that drop out of your words keep their schedule, so it comes back if the word is added again |
 | Quiz order | `kanji::due_kanji`: kanji due now first (reviews before new, oldest due first; new ones most used first), then ones coming back later today (a failed kanji returns in 10 minutes). The same kanji isn't asked twice in a row while another is due. Each answer passes or fails that kanji's card |
 | Caught up | With nothing due, the quiz says so and offers **Practise anyway**: random kanji, labelled "Extra practice · schedule unchanged", that don't touch the schedule |
 | Progress | `kanji::progress`: new, learning, learned (gap ≥ 21 days, as for words) and due today, shown above the kanji grid |
 | Backup | Full backups gain `kanjiSrs`; `backup::merge_kanji_srs` keeps whichever card was reviewed later. Older files import without it. **Delete all data** clears it |
-| Not done | Syncing the kanji schedule between devices; kanji in **Your progress** on the Review page |
+| Not done | Kanji in **Your progress** on the Review page |
 
-## 28. Open questions
+## 28. Sync the kanji schedule (Phase 21)
+
+| Concern | Choice |
+|---|---|
+| Protocol | `SyncRequest` / `SyncResponse` gain `kanjiSrs` (kanji → SM-2 card) and `SyncState` gains `kanjiSrs` (kanji → `lastReviewedAt` the server has). `sync::outgoing_kanji` sends cards that differ from that; `sync::apply_kanji` takes the server's card unless the local one was reviewed later, which then goes out next time. Older apps send no `kanjiSrs` and get it ignored on their side |
+| Server | Migration `0004_kanji_reviews.sql`: `kanji_reviews (user_id, kanji, interval, ease, repetitions, lapses, due_at, last_reviewed_at, change_seq)`, primary key `(user_id, kanji)`, deleted with the account. Not tied to a word, so a kanji keeps its card when its words are deleted. Upsert only if the stored card wasn't reviewed later; `change_seq` counts toward the sync cursor. The response carries kanji cards changed since the cursor plus the server's copy of each one sent. Keys must be a single kanji and ease finite, else 400 |
+| Web | Changes to the kanji schedule start the debounced sync like words and answers do. Restoring a backup's kanji schedule while signed in sends it on the next sync. Signing out keeps the local schedule |
+| Not done | Kanji in **Your progress** |
+
+## 29. Open questions
 
 None blocking. Decisions are recorded in §1.1.

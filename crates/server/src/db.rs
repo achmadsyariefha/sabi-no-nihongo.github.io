@@ -199,6 +199,35 @@ pub async fn upsert_card(conn: &mut PgConnection, user: Uuid, entry_id: &str, c:
     Ok(written)
 }
 
+pub const KANJI_COLUMNS: &str = "kanji AS entry_id, interval, ease, repetitions, lapses, due_at, last_reviewed_at";
+
+/// Saves a kanji card unless the stored one was reviewed later.
+pub async fn upsert_kanji_card(conn: &mut PgConnection, user: Uuid, kanji: &str, c: &SrsCard) -> ApiResult<bool> {
+    let n = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+    let written = sqlx::query(
+        "INSERT INTO kanji_reviews (user_id, kanji, interval, ease, repetitions, lapses, due_at, last_reviewed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (user_id, kanji) DO UPDATE SET
+             interval = EXCLUDED.interval, ease = EXCLUDED.ease, repetitions = EXCLUDED.repetitions,
+             lapses = EXCLUDED.lapses, due_at = EXCLUDED.due_at, last_reviewed_at = EXCLUDED.last_reviewed_at,
+             change_seq = nextval('change_seq')
+         WHERE COALESCE(kanji_reviews.last_reviewed_at, 0) <= COALESCE(EXCLUDED.last_reviewed_at, 0)",
+    )
+    .bind(user)
+    .bind(kanji)
+    .bind(n(c.interval))
+    .bind(c.ease)
+    .bind(n(c.repetitions))
+    .bind(n(c.lapses))
+    .bind(c.due_at)
+    .bind(c.last_reviewed_at)
+    .execute(conn)
+    .await?
+    .rows_affected()
+        > 0;
+    Ok(written)
+}
+
 pub async fn all_cards(conn: &mut PgConnection, user: Uuid) -> ApiResult<sabi_core::srs::Schedule> {
     let sql = format!("SELECT {CARD_COLUMNS} FROM card_reviews WHERE user_id = $1");
     let rows = sqlx::query_as::<_, CardRow>(&sql).bind(user).fetch_all(conn).await?;
@@ -266,7 +295,8 @@ pub async fn cursor(conn: &mut PgConnection, user: Uuid) -> ApiResult<i64> {
         "SELECT GREATEST(
              COALESCE((SELECT MAX(change_seq) FROM daily_entries WHERE user_id = $1), 0),
              COALESCE((SELECT MAX(change_seq) FROM card_reviews WHERE user_id = $1), 0),
-             COALESCE((SELECT MAX(change_seq) FROM review_history WHERE user_id = $1), 0))",
+             COALESCE((SELECT MAX(change_seq) FROM review_history WHERE user_id = $1), 0),
+             COALESCE((SELECT MAX(change_seq) FROM kanji_reviews WHERE user_id = $1), 0))",
     )
     .bind(user)
     .fetch_one(conn)
