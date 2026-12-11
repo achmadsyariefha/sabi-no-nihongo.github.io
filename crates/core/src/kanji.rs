@@ -238,9 +238,80 @@ pub fn kanji_question(target: &Kanji, pool: &[&Kanji], ask: KanjiAsk, mut rand_b
     Some(KanjiQuestion { literal: target.literal, ask, options: others, answer })
 }
 
+/// Kanji schedules by kanji (Phase 20), with the same SM-2 rules as words.
+pub type KanjiSchedule = crate::srs::Schedule;
+
+/// The schedule key for a kanji.
+pub fn schedule_key(c: char) -> String {
+    c.to_string()
+}
+
+/// Your kanji due before `cutoff_ms` (usually the end of today): kanji due
+/// right now first (reviews before new kanji, oldest due first; new kanji
+/// in `yours` order, most used first), then ones coming back later today.
+pub fn due_kanji<'a>(yours: &'a [YourKanji], schedule: &KanjiSchedule, now_ms: i64, cutoff_ms: i64) -> Vec<&'a YourKanji> {
+    let mut due: Vec<(usize, &YourKanji, Option<i64>)> = yours
+        .iter()
+        .enumerate()
+        .map(|(i, y)| (i, y, schedule.get(&schedule_key(y.kanji.literal)).map(|c| c.due_at)))
+        .filter(|(_, _, due_at)| due_at.is_none_or(|d| d < cutoff_ms))
+        .collect();
+    due.sort_by_key(|&(i, _, due_at)| {
+        let at = due_at.unwrap_or(0);
+        (at > now_ms, due_at.is_none(), at, i)
+    });
+    due.into_iter().map(|(_, y, _)| y).collect()
+}
+
+/// How far along your kanji are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KanjiProgress {
+    /// Never quizzed.
+    pub new: usize,
+    /// Quizzed, gap under [`crate::history::MATURE_DAYS`].
+    pub learning: usize,
+    pub learned: usize,
+    /// Due before the cutoff (new ones included).
+    pub due: usize,
+}
+
+pub fn progress(yours: &[YourKanji], schedule: &KanjiSchedule, cutoff_ms: i64) -> KanjiProgress {
+    let mut p = KanjiProgress::default();
+    for y in yours {
+        match schedule.get(&schedule_key(y.kanji.literal)) {
+            None => p.new += 1,
+            Some(c) if c.interval >= crate::history::MATURE_DAYS => p.learned += 1,
+            Some(_) => p.learning += 1,
+        }
+        if schedule.get(&schedule_key(y.kanji.literal)).is_none_or(|c| c.due_at < cutoff_ms) {
+            p.due += 1;
+        }
+    }
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn due_kanji_and_progress() {
+        use crate::srs::{DAY_MS, Rating, SrsCard};
+        const NOW: i64 = 1_800_000_000_000;
+        let yours: Vec<YourKanji> = ['食', '学', '校', '猫']
+            .iter()
+            .map(|&c| YourKanji { kanji: k(c, 1, "", "", "x"), words: vec!["w".into()] })
+            .collect();
+        let mut schedule = KanjiSchedule::new();
+        // 学: reviewed, due tomorrow. 校: failed, back in 10 minutes. 猫: overdue.
+        schedule.insert(schedule_key('学'), SrsCard::default().review(Rating::Pass, NOW));
+        schedule.insert(schedule_key('校'), SrsCard::default().review(Rating::Fail, NOW));
+        schedule.insert(schedule_key('猫'), SrsCard { due_at: NOW - DAY_MS, interval: 30, ..SrsCard::default() });
+        let end_of_today = NOW + DAY_MS / 2;
+        let order: Vec<char> = due_kanji(&yours, &schedule, NOW, end_of_today).iter().map(|y| y.kanji.literal).collect();
+        assert_eq!(order, ['猫', '食', '校'], "overdue review, then new, then later today; 学 not due");
+        assert_eq!(progress(&yours, &schedule, end_of_today), KanjiProgress { new: 1, learning: 2, learned: 1, due: 3 });
+    }
 
     fn entry(id: &str, japanese: &str) -> crate::model::DailyEntry {
         let draft = crate::model::EntryDraft { japanese: japanese.into(), translation: "x".into(), ..Default::default() };

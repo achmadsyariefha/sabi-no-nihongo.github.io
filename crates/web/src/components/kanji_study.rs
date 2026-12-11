@@ -4,8 +4,9 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::kanji::{self, Kanji, KanjiAsk, KanjiQuestion, YourKanji};
+use sabi_core::srs::Rating;
 
-use crate::services::dictionary;
+use crate::services::{clock, dictionary};
 use crate::state::use_app_state;
 
 const OPTION: &str = "w-full text-left px-4 py-3 rounded-xl border text-sm font-medium transition-colors";
@@ -101,7 +102,16 @@ pub fn KanjiStudy() -> impl IntoView {
                 <div class="space-y-4">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <p class="text-sm text-zinc-600 dark:text-dim-300">
-                            {move || yours.with(Vec::len)} " kanji in your words. Tap one for details."
+                            {move || {
+                                let cutoff = clock::start_of_day_ms(state.today.get().next());
+                                let p = yours.with(|ys| state.kanji_srs.with(|s| kanji::progress(ys, s, cutoff)));
+                                format!(
+                                    "{} kanji in your words · {} due today · {} learned. Tap one for details.",
+                                    yours.with(Vec::len),
+                                    p.due,
+                                    p.learned,
+                                )
+                            }}
                         </p>
                         <button
                             type="button"
@@ -204,20 +214,39 @@ fn KanjiDetails(yours: YourKanji) -> impl IntoView {
     }
 }
 
-/// Asks the meaning or reading of your kanji, one at a time, and keeps a
-/// score for the session. Wrong options come from your other kanji, and
-/// the most common kanji when you have few.
+/// What the quiz shows next.
+#[derive(Clone)]
+enum Next {
+    /// A question; `true` when it counts for the kanji's schedule.
+    Ask(KanjiQuestion, bool),
+    /// No kanji due today.
+    CaughtUp,
+    /// Not enough kanji to make a question.
+    Nothing,
+}
+
+/// Asks the meaning or reading of your kanji, one at a time: kanji due for
+/// review first (Phase 20), each answer moving its schedule on, then, if you
+/// choose, extra practice that leaves the schedule alone. Keeps a score for
+/// the session. Wrong options come from your other kanji, and the most
+/// common kanji when you have few.
 #[component]
 fn KanjiQuiz(yours: Memo<Vec<YourKanji>>) -> impl IntoView {
-    let question = RwSignal::new(None::<KanjiQuestion>);
+    let state = use_app_state();
+    let next_up = RwSignal::new(Next::Nothing);
     let picked = RwSignal::new(None::<usize>);
     let score = RwSignal::new((0u32, 0u32));
+    let practice = RwSignal::new(false);
+    let last = RwSignal::new(None::<char>);
     let new_question = move || {
         let (_, asked) = score.get_untracked();
         let ask = if asked % 2 == 0 { KanjiAsk::Meaning } else { KanjiAsk::Reading };
-        let q = yours.with_untracked(|ys| {
+        let other = if ask == KanjiAsk::Meaning { KanjiAsk::Reading } else { KanjiAsk::Meaning };
+        let now = clock::now_ms();
+        let cutoff = clock::start_of_day_ms(state.today.get_untracked().next());
+        let next = yours.with_untracked(|ys| {
             if ys.is_empty() {
-                return None;
+                return Next::Nothing;
             }
             let mut pool: Vec<Kanji> = ys.iter().map(|y| y.kanji.clone()).collect();
             if pool.len() < 8
@@ -226,37 +255,86 @@ fn KanjiQuiz(yours: Memo<Vec<YourKanji>>) -> impl IntoView {
                 pool.extend(list.all().iter().filter(|k| k.frequency.is_some_and(|f| f <= 300)).take(30).cloned());
             }
             let refs: Vec<&Kanji> = pool.iter().collect();
-            // A few tries: a kanji may have nothing to ask (no reading).
-            (0..6).find_map(|_| {
-                let target = &ys[random_below(ys.len())].kanji;
-                kanji::kanji_question(target, &refs, ask, random_below)
-            })
+            let question = |target: &Kanji| {
+                kanji::kanji_question(target, &refs, ask, random_below).or_else(|| kanji::kanji_question(target, &refs, other, random_below))
+            };
+            let mut due: Vec<&Kanji> =
+                state.kanji_srs.with_untracked(|s| kanji::due_kanji(ys, s, now, cutoff)).into_iter().map(|y| &y.kanji).collect();
+            // Not the same kanji twice in a row when another is due.
+            if due.len() > 1 {
+                due.retain(|k| Some(k.literal) != last.get_untracked());
+            }
+            if let Some(q) = due.iter().find_map(|k| question(k)) {
+                return Next::Ask(q, true);
+            }
+            if !practice.get_untracked() {
+                return Next::CaughtUp;
+            }
+            // A few tries: a kanji may have nothing to ask.
+            (0..6)
+                .find_map(|_| question(&ys[random_below(ys.len())].kanji))
+                .map_or(Next::Nothing, |q| Next::Ask(q, false))
         });
         picked.set(None);
-        question.set(q);
+        next_up.set(next);
     };
     new_question();
     let pick = move |i: usize| {
         if picked.get_untracked().is_some() {
             return;
         }
+        let Next::Ask(q, scheduled) = next_up.get_untracked() else { return };
         picked.set(Some(i));
-        let right = question.with_untracked(|q| q.as_ref().is_some_and(|q| q.answer == i));
+        let right = q.answer == i;
         score.update(|(r, n)| {
             *n += 1;
             if right {
                 *r += 1;
             }
         });
+        last.set(Some(q.literal));
+        if scheduled {
+            let rating = if right { Rating::Pass } else { Rating::Fail };
+            let key = kanji::schedule_key(q.literal);
+            state.kanji_srs.update(|s| {
+                let card = s.get(&key).cloned().unwrap_or_default().review(rating, clock::now_ms());
+                s.insert(key, card);
+            });
+        }
     };
+    let question = Memo::new(move |_| match next_up.get() {
+        Next::Ask(q, _) => Some(q),
+        _ => None,
+    });
 
     view! {
         <section class="rounded-2xl border-2 border-zinc-200/90 dark:border-dim-800 bg-white dark:bg-dim-900 p-5 sm:p-6 space-y-4">
             <div class="flex items-center justify-between text-xs text-zinc-400">
-                <span class="font-semibold uppercase tracking-wider">"Kanji quiz"</span>
+                <span class="font-semibold uppercase tracking-wider">
+                    {move || match next_up.get() {
+                        Next::Ask(_, false) => "Extra practice · schedule unchanged",
+                        _ => "Kanji quiz",
+                    }}
+                </span>
                 <span>{move || { let (r, n) = score.get(); format!("{r} of {n} right") }}</span>
             </div>
             {move || match question.get() {
+                None if matches!(next_up.get(), Next::CaughtUp) => view! {
+                    <div class="text-center space-y-3 py-2">
+                        <p class="text-sm text-zinc-600 dark:text-dim-300">"All caught up: no kanji are due today."</p>
+                        <button
+                            type="button"
+                            class="px-4 py-2 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                            on:click=move |_| {
+                                practice.set(true);
+                                new_question();
+                            }
+                        >
+                            "Practise anyway"
+                        </button>
+                    </div>
+                }
+                .into_any(),
                 None => view! { <p class="text-sm text-zinc-500 dark:text-dim-400">"Not enough kanji to make a question yet."</p> }.into_any(),
                 Some(q) => {
                     let what = match q.ask {
