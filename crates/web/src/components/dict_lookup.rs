@@ -9,6 +9,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::EntryDraft;
 use sabi_core::dict::{DEFAULT_LIMIT, Word};
+use sabi_core::examples::Example;
 use sabi_core::kanji::Kanji;
 use sabi_core::romaji::{from_romaji, to_romaji};
 
@@ -60,6 +61,13 @@ enum Status {
 
 /// Fills the draft from a dictionary word. Keeps what was typed in the
 /// Japanese field if it is one of the word's spellings (say, the kana form).
+/// Puts a sentence in the form's example fields. Tatoeba gives no reading.
+fn fill_example(draft: &mut EntryDraft, example: &Example) {
+    draft.example_japanese = example.japanese.clone();
+    draft.example_reading = String::new();
+    draft.example_translation = example.english.clone();
+}
+
 fn fill(draft: &mut EntryDraft, word: &Word) {
     let typed = draft.japanese.trim();
     if !word.written.iter().chain(&word.readings).any(|f| f == typed) {
@@ -75,6 +83,8 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
     let query = RwSignal::new(String::new());
     let status = RwSignal::new(if dictionary::loaded().is_some() { Status::Ready } else { Status::Idle });
     let filled = RwSignal::new(None::<String>);
+    // Example sentences load separately, on first use.
+    let examples_status = RwSignal::new(if dictionary::examples().is_some() { Status::Ready } else { Status::Idle });
 
     let ensure_loaded = move || {
         if !matches!(status.get_untracked(), Status::Idle | Status::Failed(_)) {
@@ -111,6 +121,14 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
     let use_word = move |word: Word| {
         draft.update(|d| fill(d, &word));
         filled.set(Some(word.headword().to_owned()));
+        query.set(String::new());
+    };
+    let use_with_example = move |word: Word, example: Example| {
+        draft.update(|d| {
+            fill(d, &word);
+            fill_example(d, &example);
+        });
+        filled.set(Some(format!("{} and an example sentence", word.headword())));
         query.set(String::new());
     };
 
@@ -300,6 +318,14 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
                                             }
                                         })}
                                     <KanjiDetails kanji open=open_kanji />
+                                    <ExampleSentences
+                                        word=word.clone()
+                                        status=examples_status
+                                        on_use=Callback::new({
+                                            let word = word.clone();
+                                            move |ex: Example| use_with_example(word.clone(), ex)
+                                        })
+                                    />
                                 </div>
                                 <button
                                     type="button"
@@ -342,9 +368,105 @@ pub fn DictLookup(draft: RwSignal<EntryDraft>) -> impl IntoView {
                     class="underline hover:text-zinc-600 dark:hover:text-dim-300"
                 >
                     "EDRDG"
-                </a> ", CC BY-SA 4.0"
+                </a> ", CC BY-SA 4.0. Examples: "
+                <a href="https://tatoeba.org" target="_blank" rel="noopener" class="underline hover:text-zinc-600 dark:hover:text-dim-300">
+                    "Tatoeba"
+                </a> ", CC BY 2.0 FR"
             </p>
         </div>
+    }
+}
+
+/// "Example sentences" under a result: loads the sentence list on first
+/// open, then shows up to three sentences for the word, each of which can
+/// be used with the word.
+#[component]
+fn ExampleSentences(word: Word, status: RwSignal<Status>, on_use: Callback<Example>) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let word = StoredValue::new(word);
+    let found = move || -> Vec<Example> {
+        status.track();
+        dictionary::examples().map(|list| word.with_value(|w| list.for_word(w).into_iter().cloned().collect())).unwrap_or_default()
+    };
+    // Once the list is here, words without sentences show no button.
+    let has_none = move || status.get() == Status::Ready && found().is_empty();
+    let toggle = move |_| {
+        open.update(|o| *o = !*o);
+        if open.get_untracked() && matches!(status.get_untracked(), Status::Idle | Status::Failed(_)) {
+            status.set(Status::Loading);
+            spawn_local(async move {
+                match dictionary::load_examples().await {
+                    Ok(_) => status.set(Status::Ready),
+                    Err(msg) => status.set(Status::Failed(msg)),
+                }
+            });
+        }
+    };
+
+    view! {
+        <Show when=move || !has_none()>
+            <div class="mt-1.5">
+                <button
+                    type="button"
+                    class="text-[11px] font-semibold text-indigoPaper-600 dark:text-indigoPaper-300 hover:underline"
+                    aria-expanded=move || open.get().to_string()
+                    on:click=toggle
+                >
+                    {move || if open.get() { "Hide example sentences" } else { "Example sentences" }}
+                </button>
+                <Show when=move || open.get()>
+                    {move || match status.get() {
+                        Status::Loading => {
+                            view! {
+                                <p class="mt-1 text-[11px] text-zinc-500 dark:text-dim-400">
+                                    "Loading example sentences (once, about 1.5 MB)…"
+                                </p>
+                            }
+                                .into_any()
+                        }
+                        Status::Failed(msg) => view! { <p class="mt-1 text-[11px] text-rose-600 dark:text-rose-400">{msg}</p> }.into_any(),
+                        Status::Idle => ().into_any(),
+                        Status::Ready => {
+                            view! {
+                                <ul class="mt-1.5 space-y-2 border-l-2 border-indigoPaper-200 dark:border-dim-700 pl-3">
+                                    {found()
+                                        .into_iter()
+                                        .map(|ex| {
+                                            let url = ex.url();
+                                            let pick = ex.clone();
+                                            view! {
+                                                <li class="text-sm">
+                                                    <p class="font-jp text-zinc-900 dark:text-white">{ex.japanese}</p>
+                                                    <p class="text-xs text-zinc-500 dark:text-dim-400">{ex.english}</p>
+                                                    <p class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+                                                        <button
+                                                            type="button"
+                                                            class="whitespace-nowrap font-semibold text-sakura-600 dark:text-sakura-400 hover:underline"
+                                                            on:click=move |_| on_use.run(pick.clone())
+                                                        >
+                                                            "Use with this sentence"
+                                                        </button>
+                                                        <a
+                                                            href=url
+                                                            target="_blank"
+                                                            rel="noopener"
+                                                            class="whitespace-nowrap text-zinc-400 dark:text-dim-500 hover:underline"
+                                                        >
+                                                            {format!("Tatoeba #{}", ex.id)}
+                                                        </a>
+                                                    </p>
+                                                </li>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </ul>
+                            }
+                                .into_any()
+                        }
+                    }}
+                </Show>
+            </div>
+        </Show>
     }
 }
 
@@ -489,6 +611,13 @@ mod tests {
         let mut d = EntryDraft { japanese: "たべる".into(), ..Default::default() };
         fill(&mut d, &eat());
         assert_eq!(d.japanese, "たべる");
+        let ex = Example { id: 1, japanese: "昼食を食べよう。".into(), english: "Let's eat lunch.".into() };
+        let mut with = EntryDraft { example_reading: "old".into(), ..Default::default() };
+        fill_example(&mut with, &ex);
+        assert_eq!(
+            (with.example_japanese.as_str(), with.example_reading.as_str(), with.example_translation.as_str()),
+            ("昼食を食べよう。", "", "Let's eat lunch.")
+        );
         let mut d = EntryDraft { japanese: "食べた".into(), ..Default::default() };
         fill(&mut d, &eat());
         assert_eq!(d.japanese, "食べる");

@@ -1,8 +1,9 @@
 //! Builds the web app's offline word list and kanji list from
-//! jmdict-simplified.
+//! jmdict-simplified, and its example sentences from Tatoeba.
 //!
 //! ```text
 //! cargo run -p sabi-dict-build -- jmdict-eng-common-<version>.json [kanjidic2-en-<version>.json]
+//! cargo run -p sabi-dict-build -- examples jpn_indices.csv jpn_sentences.tsv eng_sentences.tsv
 //! ```
 //!
 //! Download the `jmdict-eng-common-*.json.zip` and `kanjidic2-en-*.json.zip`
@@ -12,12 +13,20 @@
 //! `public/dict/kanjidic2-en-<date>.tsv`, removes older lists there, and
 //! points `index.html` at the new files. The names change with every
 //! dictionary date so the offline cache picks them up.
+//!
+//! For `examples`, download `jpn_indices.tar.bz2`,
+//! `per_language/jpn/jpn_sentences.tsv.bz2` and
+//! `per_language/eng/eng_sentences.tsv.bz2` from
+//! <https://downloads.tatoeba.org/exports/> and unpack them. The tool
+//! matches sentences to the current word list and writes
+//! `public/dict/examples-tatoeba-<date>.tsv`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use sabi_core::dict::{Dictionary, HEADER, Word};
+use sabi_core::examples::{self, Example, ExampleList};
 use sabi_core::kanji::{self, Kanji, KanjiList};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -26,6 +35,10 @@ const OUT_DIR: &str = "public/dict";
 const INDEX_HTML: &str = "index.html";
 const META_NAME: &str = "sabi-dict";
 const KANJI_META_NAME: &str = "sabi-kanji";
+const EXAMPLES_META_NAME: &str = "sabi-examples";
+/// Sentences kept per word, and the longest one kept (in characters).
+const MAX_EXAMPLES: usize = 3;
+const MAX_SENTENCE_CHARS: usize = 45;
 /// Readings and meanings kept per kanji.
 const MAX_READINGS: usize = 6;
 const MAX_MEANINGS: usize = 6;
@@ -134,6 +147,14 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let inputs: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if inputs.first().is_some_and(|a| a.as_os_str() == "examples") {
+        return match &inputs[1..] {
+            [indices, japanese, english] => build_examples(indices, japanese, english),
+            _ => Err("usage: cargo run -p sabi-dict-build -- examples jpn_indices.csv jpn_sentences.tsv eng_sentences.tsv\n\
+                      Download them from https://downloads.tatoeba.org/exports/"
+                .into()),
+        };
+    }
     if inputs.is_empty() {
         return Err("usage: cargo run -p sabi-dict-build -- jmdict-eng-common-<version>.json [kanjidic2-en-<version>.json]\n\
                     Download them from https://github.com/scriptin/jmdict-simplified/releases"
@@ -307,6 +328,161 @@ fn convert(w: &SourceWord) -> Option<Word> {
 
 /// Keeps text from breaking the line format: `;` separates glosses, `|`
 /// senses, tabs and newlines columns and lines, `,` part-of-speech codes.
+/// Matches Tatoeba sentences to the current word list and writes the
+/// example list.
+fn build_examples(indices: &Path, japanese: &Path, english: &Path) -> Result<(), String> {
+    let read = |p: &Path| fs::read_to_string(p).map_err(|e| format!("could not read {}: {e}", p.display()));
+    let words = current_words()?;
+    // `head` → words it may mean: any spelling, or the reading of a word
+    // written in kana.
+    let mut by_head: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, w) in words.iter().enumerate() {
+        for form in &w.written {
+            by_head.entry(form).or_default().push(i);
+        }
+        if w.written.is_empty() || w.usually_kana {
+            for r in &w.readings {
+                by_head.entry(r).or_default().push(i);
+            }
+        }
+    }
+
+    let tsv = |text: &str| -> HashMap<u32, String> {
+        text.lines()
+            .filter_map(|l| {
+                let mut cols = l.splitn(3, '\t');
+                let id = cols.next()?.parse().ok()?;
+                let _lang = cols.next()?;
+                Some((id, cols.next()?.trim().to_owned()))
+            })
+            .collect()
+    };
+    let japanese_text = tsv(&read(japanese)?);
+    let index_raw = read(indices)?;
+    let index: Vec<(u32, u32, &str)> = index_raw
+        .lines()
+        .filter_map(|l| {
+            let mut cols = l.splitn(3, '\t');
+            Some((cols.next()?.parse().ok()?, cols.next()?.parse().ok()?, cols.next()?))
+        })
+        .collect();
+    // Only the English sentences the index points at.
+    let wanted: HashSet<u32> = index.iter().map(|(_, en, _)| *en).collect();
+    let english_text: HashMap<u32, String> = tsv(&read(english)?).into_iter().filter(|(id, _)| wanted.contains(id)).collect();
+
+    // Candidates per word, best first by: used in its first meaning,
+    // checked as a good example, then length near 16 characters.
+    type Rank = (bool, bool, usize, u32);
+    let mut candidates: HashMap<usize, Vec<(Rank, u32, u32)>> = HashMap::new();
+    for &(jp_id, en_id, line) in &index {
+        let (Some(jp), Some(_)) = (japanese_text.get(&jp_id), english_text.get(&en_id)) else { continue };
+        let len = jp.chars().count();
+        if !(6..=MAX_SENTENCE_CHARS).contains(&len) {
+            continue;
+        }
+        for token in examples::index_words(line) {
+            let Some(hits) = by_head.get(token.head) else { continue };
+            let mut seen = HashSet::new();
+            for &i in hits {
+                if token.reading.is_some_and(|r| !words[i].readings.iter().any(|w| w == r)) || !seen.insert(i) {
+                    continue;
+                }
+                let rank = (token.sense.is_some_and(|s| s != 1), !token.checked, len.abs_diff(16), jp_id);
+                candidates.entry(i).or_default().push((rank, jp_id, en_id));
+            }
+        }
+    }
+
+    let mut sentences: Vec<Example> = Vec::new();
+    let mut number: HashMap<u32, u32> = HashMap::new();
+    let mut word_lines: Vec<(String, Vec<u32>)> = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        let Some(list) = candidates.get_mut(&i) else { continue };
+        list.sort();
+        let mut picked: Vec<u32> = Vec::new();
+        for &(_, jp_id, en_id) in list.iter() {
+            if picked.len() == MAX_EXAMPLES {
+                break;
+            }
+            let n = *number.entry(jp_id).or_insert_with(|| {
+                sentences.push(Example { id: jp_id, japanese: japanese_text[&jp_id].clone(), english: english_text[&en_id].clone() });
+                (sentences.len() - 1) as u32
+            });
+            if !picked.contains(&n) {
+                picked.push(n);
+            }
+        }
+        // Words that share a spelling and reading share one line.
+        let key = examples::word_key(word);
+        match word_lines.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, ids)) => {
+                for n in picked {
+                    if ids.len() < MAX_EXAMPLES && !ids.contains(&n) {
+                        ids.push(n);
+                    }
+                }
+            }
+            None => word_lines.push((key, picked)),
+        }
+    }
+
+    let date = file_date(indices);
+    let text = ExampleList::to_text(
+        &sentences,
+        &word_lines,
+        &format!(
+            "# Example sentences from the Tatoeba corpus (https://tatoeba.org), export of {date},\n\
+             # licensed under CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/).\n\
+             # Matched to the word list through Tatoeba's Japanese index. Generated by crates/dict-build. Do not edit by hand.\n"
+        ),
+    );
+    let check = ExampleList::parse(&text)?;
+    if check.len() != sentences.len() || check.word_count() != word_lines.len() {
+        return Err("the example list did not read back the same".into());
+    }
+
+    let name = format!("examples-tatoeba-{date}.tsv");
+    fs::create_dir_all(OUT_DIR).map_err(|e| format!("could not create {OUT_DIR}: {e}"))?;
+    remove_old_lists(Path::new(OUT_DIR), "examples-", &name)?;
+    let out = Path::new(OUT_DIR).join(&name);
+    fs::write(&out, &text).map_err(|e| format!("could not write {}: {e}", out.display()))?;
+    point_index_at(EXAMPLES_META_NAME, &format!("dict/{name}"))?;
+    println!(
+        "{} sentences for {} of {} words, {} KB → {}",
+        sentences.len(),
+        word_lines.len(),
+        words.len(),
+        text.len() / 1024,
+        out.display()
+    );
+    Ok(())
+}
+
+/// The day a file was last changed (UTC), as `YYYY-MM-DD`: for Tatoeba's
+/// exports, the export date.
+fn file_date(path: &Path) -> String {
+    let secs = fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let (y, m, d) = civil_from_days((secs / 86_400) as i64);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Days since 1970-01-01 to a calendar date (Howard Hinnant's algorithm).
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
 fn clean(text: &str) -> String {
     text.replace(['\t', '\n', '\r'], " ").replace(';', ",").replace('|', "/").trim().to_owned()
 }
@@ -344,4 +520,16 @@ fn point_index_at(name: &str, href: &str) -> Result<(), String> {
         fs::write(INDEX_HTML, updated).map_err(|e| format!("could not write {INDEX_HTML}: {e}"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::civil_from_days;
+
+    #[test]
+    fn converts_days_to_dates() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(20_427), (2025, 12, 5));
+        assert_eq!(civil_from_days(11_016), (2000, 2, 29));
+    }
 }

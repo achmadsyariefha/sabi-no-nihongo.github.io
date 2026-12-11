@@ -2,8 +2,8 @@
 //
 // - Pages: network first, so a new deploy shows up right away; the cached
 //   app shell is used when offline (any route, since routing is client-side).
-// - Build files (hashed JS, WASM, CSS), icons and the dictionary word and
-//   kanji lists: cache first; they never change under the same name (the
+// - Build files (hashed JS, WASM, CSS), icons and the dictionary word,
+//   kanji and example lists: cache first; they never change under the same name (the
 //   lists are named after their dictionary date). Files no longer used by the
 //   latest page are removed after each successful page load.
 // - The lists are only fetched when someone first looks a word up.

@@ -517,7 +517,7 @@ mod tests {
         let file = std::fs::read_dir(&dir)
             .expect("public/dict exists")
             .filter_map(|e| e.ok().map(|e| e.path()))
-            .find(|p| p.extension().is_some_and(|x| x == "tsv"))
+            .find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("jmdict-") && n.ends_with(".tsv")))
             .expect("a word list in public/dict");
         Dictionary::parse(&std::fs::read_to_string(file).unwrap()).unwrap()
     }

@@ -127,6 +127,13 @@ pub fn EntryForm(
     let past_date = original.as_ref().filter(|e| e.date != state.today.get_untracked()).map(|e| e.date.format_ja());
     let draft = RwSignal::new(original.as_ref().map(EntryDraft::from_entry).unwrap_or_default());
     let show_example = RwSignal::new(draft.with_untracked(|d| !d.example_japanese.is_empty()));
+    // Open the section when something else fills it in, such as a sentence
+    // picked in the dictionary lookup.
+    Effect::new(move |_| {
+        if draft.with(|d| !d.example_japanese.is_empty()) {
+            show_example.set(true);
+        }
+    });
     let error = RwSignal::new(None::<&'static str>);
 
     let submit = move |ev: SubmitEvent| {
