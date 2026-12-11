@@ -7,6 +7,8 @@ use sabi_core::DailyEntry;
 use sabi_core::quiz::{Choice, QuizMode};
 
 use crate::components::icon::{Icon, IconName};
+use crate::components::jlpt_badge::JlptBadge;
+use crate::state::use_app_state;
 
 const OPTION_BASE: &str = "w-full flex items-center gap-3 text-left px-4 py-3 rounded-xl border text-sm font-medium transition-colors";
 
@@ -28,6 +30,11 @@ pub fn QuizCard(
     on_pick: Callback<usize>,
     on_next: Callback<()>,
 ) -> impl IntoView {
+    let state = use_app_state();
+    let level = Signal::derive({
+        let card = card.clone();
+        move || state.level_of(&card)
+    });
     let input_ref = NodeRef::<Input>::new();
     let next_ref = NodeRef::<Button>::new();
     // Type straight away; after answering, Enter or Space moves on.
@@ -159,6 +166,7 @@ pub fn QuizCard(
             <div class="flex items-center justify-between gap-2 text-xs text-zinc-400">
                 <div class="flex items-center gap-2">
                     <span class="font-semibold uppercase tracking-wider">{mode.label()}</span>
+                    <JlptBadge level />
                     {info.filter(|i| !i.is_empty())
                         .map(|i| {
                             view! {

@@ -2,6 +2,7 @@ use leptos::ev;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use sabi_core::DailyEntry;
+use sabi_core::jlpt;
 use sabi_core::quiz::{self, CHOICES, QuizMode};
 use sabi_core::review::{self, Mark, ReviewFilter};
 use sabi_core::srs::{self, Rating};
@@ -10,6 +11,7 @@ use wasm_bindgen::JsCast;
 use crate::components::empty_state::EmptyState;
 use crate::components::heatmap::{Heatmap, Palette};
 use crate::components::icon::{Icon, IconName};
+use crate::components::jlpt_badge::JlptBadge;
 use crate::components::quiz_card::QuizCard;
 use crate::components::review_stats::ReviewStatsPanel;
 use crate::services::base::app_href;
@@ -51,17 +53,20 @@ pub fn ReviewPage() -> impl IntoView {
 
     // Rebuild the deck only when the words, filter or shuffle change
     // (or, for Due, the schedule).
-    let deck_key = Memo::new(move |_| session.with(|s| (s.filter, s.order.clone())));
+    let deck_key = Memo::new(move |_| session.with(|s| (s.filter, s.order.clone(), s.level)));
     let deck = Memo::new(move |_| {
-        let (filter, order) = deck_key.get();
-        if filter == ReviewFilter::Due {
+        let (filter, order, level) = deck_key.get();
+        let mut cards: Vec<DailyEntry> = if filter == ReviewFilter::Due {
             let cutoff = clock::start_of_day_ms(state.today.get().next());
             let now = now_ms.get();
-            return state.entries.with(|list| {
-                state.srs.with(|s| srs::due_queue(list, s, now, cutoff).into_iter().cloned().collect::<Vec<DailyEntry>>())
-            });
+            state.entries.with(|list| state.srs.with(|s| srs::due_queue(list, s, now, cutoff).into_iter().cloned().collect()))
+        } else {
+            state.entries.with(|list| review::deck(list, filter, &order).into_iter().cloned().collect())
+        };
+        if level.is_some() {
+            cards.retain(|c| state.level_of(c) == level);
         }
-        state.entries.with(|list| review::deck(list, filter, &order).into_iter().cloned().collect::<Vec<DailyEntry>>())
+        cards
     });
     // In Due mode the current card is always the head of the queue.
     let index = Memo::new(move |_| {
@@ -336,6 +341,33 @@ pub fn ReviewPage() -> impl IntoView {
                     })
                     .collect_view()}
             </div>
+            <Show when=move || state.jlpt.with(Option::is_some)>
+                <label class="ml-auto flex items-center gap-1.5">
+                    <span class="text-zinc-500 dark:text-dim-400 font-semibold">"JLPT"</span>
+                    <select
+                        class="rounded-lg border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 px-2 py-1 text-xs"
+                        aria-label="Only words at this JLPT level"
+                        on:change=move |ev| {
+                            let level = event_target_value(&ev).parse::<u8>().ok();
+                            session.update(|s| s.set_level(level));
+                        }
+                    >
+                        <option value="" selected=move || session.with(|s| s.level.is_none())>
+                            "All levels"
+                        </option>
+                        {jlpt::LEVELS
+                            .iter()
+                            .map(|&l| {
+                                view! {
+                                    <option value=l.to_string() selected=move || session.with(|s| s.level == Some(l))>
+                                        {jlpt::label(l)}
+                                    </option>
+                                }
+                            })
+                            .collect_view()}
+                    </select>
+                </label>
+            </Show>
         </div>
     };
 
@@ -422,6 +454,26 @@ pub fn ReviewPage() -> impl IntoView {
 
     let main = move || {
         let n = deck.with(Vec::len);
+        if let Some(level) = session.with(|s| s.level).filter(|_| n == 0 && state.entries.with(|l| !l.is_empty())) {
+            let name = jlpt::label(level);
+            let what = match filter() {
+                ReviewFilter::All => "your words",
+                ReviewFilter::Favorites => "your favorites",
+                ReviewFilter::Due => "the words due today",
+            };
+            return view! {
+                <EmptyState kanji="級" title=format!("No {name} words here") message=format!("None of {what} are on the JLPT {name} list.")>
+                    <button
+                        type="button"
+                        class="px-4 py-2 rounded-full bg-sakura-500 hover:bg-sakura-600 text-white text-sm font-semibold"
+                        on:click=move |_| session.update(|s| s.set_level(None))
+                    >
+                        "Show all levels"
+                    </button>
+                </EmptyState>
+            }
+            .into_any();
+        }
         if n == 0 && filter() == ReviewFilter::Due && state.entries.with(|l| !l.is_empty()) {
             let next = state.entries.with(|list| state.srs.with(|s| srs::next_due(list, s)));
             let next_day = next.map(|ms| clock::date_of(ms).format_ja()).unwrap_or_default();
@@ -653,6 +705,11 @@ fn Flashcard(
     #[prop(optional, into)]
     info: Option<String>,
 ) -> impl IntoView {
+    let state = use_app_state();
+    let level = Signal::derive({
+        let card = card.clone();
+        move || state.level_of(&card)
+    });
     let speaking = RwSignal::new(false);
     let japanese = StoredValue::new(card.japanese.clone());
     let speak = move |_| {
@@ -727,6 +784,7 @@ fn Flashcard(
                 <div class="flex items-center gap-2">
                     <span class="font-semibold uppercase tracking-wider">{move || if flipped.get() { "Back" } else { "Front" }}</span>
                     {badge}
+                    <JlptBadge level />
                     {info.filter(|i| !i.is_empty())
                         .map(|i| {
                             view! {
