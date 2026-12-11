@@ -6,7 +6,7 @@ use crate::components::backup_modal::BackupModal;
 use crate::components::confetti::Confetti;
 use crate::components::footer::Footer;
 use crate::components::navbar::{BottomNav, Navbar};
-use crate::pages::{calendar::CalendarPage, not_found::NotFound, review::ReviewPage, today::TodayPage, vault::VaultPage};
+use crate::pages::{calendar::CalendarPage, not_found::NotFound, review::ReviewPage, study::StudyPage, today::TodayPage, vault::VaultPage};
 use crate::services::base::router_base;
 use crate::state::AppState;
 
@@ -28,6 +28,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("/vault") view=VaultPage />
                         <Route path=path!("/calendar") view=CalendarPage />
                         <Route path=path!("/review") view=ReviewPage />
+                        <Route path=path!("/jlpt") view=StudyPage />
                     </Routes>
                 </main>
                 <Footer />

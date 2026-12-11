@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app. Until Phase 13 the reverse worked too; full backups (§20) are a new format |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14.
 
 ### 1.1 Decisions
 
@@ -65,6 +65,7 @@ Alternatives considered: **Dioxus** (good, but heavier and more opinionated abou
 4. **Review** — flashcards (all or favorites), "Known" / "Need review", progress autosaves and resets at the day boundary; each review is counted in the review log.
 5. **Backup** — export JSON, CSV (UTF-8 BOM, Excel-friendly), Anki TSV; import JSON with validation; offer export before reset.
 6. **Theme** — light / dark, follows system by default, remembered.
+7. **JLPT** (Phase 14) — each level's words with meanings and progress; add a word to the journal in one tap (§21).
 
 ---
 
@@ -356,6 +357,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **11 — Synced review history** | Review answers travel with sync (`review_history` table, `core::sync::outgoing_history` / `apply_history`), so **Your progress**, the review streak and the reviewed-cards calendar match on every device (see §18) |
 | **12 — JLPT levels** | N5–N1 badges on lookup results, saved words and review cards from an unofficial JLPT list (`core::jlpt`, built by `dict-build jlpt`); filter the Vault and Review by level (see §19) |
 | **13 — Full backups** | The JSON backup also holds the SM-2 schedule, review answers, custom tags and review log (`core::backup`); importing restores them without deleting or overwriting newer data (see §20) |
+| **14 — Study by JLPT level** | A **JLPT** page lists each level's words with dictionary meanings and how many are in the journal, filters to learn / in journal, and adds a word in one tap (`JlptList::at_level`, `in_journal`, `dictionary_words`, `Word::to_draft`) (see §21) |
 
 ---
 
@@ -494,7 +496,7 @@ The JLPT publishes no official vocabulary lists, so levels come from Jonathan Wa
 
 | Concern | Choice |
 |---|---|
-| Data | `public/dict/jlpt-waller-<date>.tsv`, named by `<meta name="sabi-jlpt">`. One word per line: `level`, spellings, readings. `dict-build jlpt` strips notes in brackets, skips prefix/suffix rows (`～的`), and where a row matches a dictionary word (same reading, and a shared spelling or a kana-only word) writes that word's full spellings and readings, so other spellings match too. A word on several lists keeps the easiest level. About 7,600 words, 70 KB compressed |
+| Data | `public/dict/jlpt-waller-<date>-<hash>.tsv` (hash since Phase 14), named by `<meta name="sabi-jlpt">`. One word per line: `level`, spellings, readings. `dict-build jlpt` strips notes in brackets, skips prefix/suffix rows (`～的`), and where a row matches a dictionary word (same reading, and a shared spelling or a kana-only word) writes that word's full spellings and readings, so other spellings match too. A word on several lists keeps the easiest level. About 7,600 words, 70 KB compressed |
 | Lookup | `JlptList::level_of_word` for dictionary results (readings must overlap; spellings too unless either side is kana-only). `level_of(japanese, reading)` for saved words: a kana spelling matches by reading, a kanji spelling must be on the list with a matching reading |
 | Loading | Fetched in the background at start-up (`AppState::jlpt`), because saved words show levels too; everything works without it, the badges and filters just don't appear. Cached offline by the service worker like the other lists |
 | Storage | Nothing new on words: the level is looked up, not saved, so it follows list updates and needs no sync or server change. The Vault level filter is page state; the Review level is kept in `ReviewSession.level` (serde default) and narrows All, Favorites or Due |
@@ -511,6 +513,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Sync | Restored cards differ from what the server confirmed, so the next sync sends them as usual. Restored answers may be older than the last one sent, so `history_sent` is moved back to just before the earliest one; the server stores each answer once, so ones it has are ignored |
 | Not in backups | Settings, today's review session and the sync account stay per device |
 
-## 21. Open questions
+## 21. Study by JLPT level (Phase 14)
+
+| Concern | Choice |
+|---|---|
+| Page | `/jlpt`, a fifth tab (top bar labels shorten below 1024 px so five fit). Level cards with "have of total" and a bar; search (kanji, reading, meaning); **All / To learn / In journal**; 50 rows at a time with **Show more** |
+| Meanings | The word list (0.8 MB) loads when the page opens. `JlptList::dictionary_words` finds each list word's dictionary word: same reading, and a shared spelling unless one side is kana-only; `best_match` prefers the exact entry the list was built from. N5–N2: 1–6% have none; N1: about 11%, words the common-word list lacks. Those rows say so and have no **Add** |
+| In journal | `JlptList::in_journal(entries)` uses the same rule as the badges (`level_of`): a kana spelling matches by reading, a kanji spelling must be listed with a matching reading |
+| Adding | `Word::to_draft`: headword, first reading, romaji, first sense, not starred; saved with `save_draft` like a word typed on Today (dated today, counts toward the daily goal, syncs, goes into review) |
+| List fixes | `dict-build jlpt` now tries a row without a trailing する and without お/ご when not found (N4 misses 40 → 9), takes a kana row's only dictionary word of that reading (けが → 怪我), and keeps only the best match when several fit (ああ was listed twice). 7,583 words. The file name carries a hash of the contents: the service worker caches lists by name forever, so the corrected list needed a new name |
+
+## 22. Open questions
 
 None blocking. Decisions are recorded in §1.1.

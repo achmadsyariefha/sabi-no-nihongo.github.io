@@ -25,7 +25,7 @@
 //! For `jlpt`, download `src/n1.csv` … `src/n5.csv` from
 //! <https://github.com/jamsinclair/open-anki-jlpt-decks> (keep the names:
 //! they give the level). The tool matches them to the current word list and
-//! writes `public/dict/jlpt-waller-<date>.tsv`.
+//! writes `public/dict/jlpt-waller-<date>-<hash>.tsv`.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 
 use sabi_core::dict::{Dictionary, HEADER, Word};
 use sabi_core::examples::{self, Example, ExampleList};
-use sabi_core::jlpt::{JlptList, JlptWord, clean_row};
+use sabi_core::jlpt::{JlptList, JlptWord, best_match, clean_row, fallback_forms};
 use sabi_core::romaji::to_hiragana;
 use sabi_core::kanji::{self, Kanji, KanjiList};
 use serde::Deserialize;
@@ -475,6 +475,11 @@ fn build_examples(indices: &Path, japanese: &Path, english: &Path) -> Result<(),
     Ok(())
 }
 
+/// FNV-1a, 64-bit: a small stable hash for file names.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
 /// The JLPT level of a list file named like `n5.csv`.
 fn level_from_name(path: &Path) -> Result<u8, String> {
     let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
@@ -503,7 +508,7 @@ fn csv_fields(line: &str) -> Vec<String> {
     fields
 }
 
-/// Matches the JLPT lists to the word list and writes `jlpt-waller-<date>.tsv`.
+/// Matches the JLPT lists to the word list and writes `jlpt-waller-<date>-<hash>.tsv`.
 /// A matched word is written with all its spellings and readings, so a word
 /// saved under another spelling still gets its level; unmatched rows are
 /// kept as they are. A word on several lists gets the easiest level.
@@ -528,29 +533,44 @@ fn build_jlpt(lists: &[PathBuf]) -> Result<(), String> {
                 skipped += 1;
                 continue;
             };
-            let keys: Vec<String> = readings.iter().map(|r| to_hiragana(r)).collect();
-            let found: Vec<&Word> = keys
-                .iter()
-                .flat_map(|k| by_reading.get(k).into_iter().flatten())
-                .map(|&i| &words[i])
-                .filter(|w| {
-                    if written.is_empty() {
-                        w.written.is_empty() || w.usually_kana
-                    } else {
-                        written.iter().any(|f| w.written.contains(f))
-                    }
-                })
-                .collect();
-            let entries: Vec<(Vec<String>, Vec<String>)> = if found.is_empty() {
-                vec![(written, readings)]
-            } else {
-                matched += 1;
-                found.iter().map(|w| (w.written.clone(), w.readings.clone())).collect()
+            let lookup = |written: &[String], readings: &[String]| -> Vec<&Word> {
+                let same_reading: Vec<&Word> =
+                    readings.iter().flat_map(|r| by_reading.get(&to_hiragana(r)).into_iter().flatten()).map(|&i| &words[i]).collect();
+                let found: Vec<&Word> = same_reading
+                    .iter()
+                    .copied()
+                    .filter(|w| {
+                        if written.is_empty() {
+                            w.written.is_empty() || w.usually_kana
+                        } else {
+                            written.iter().any(|f| w.written.contains(f))
+                        }
+                    })
+                    .collect();
+                // A row in kana with one dictionary word of that reading
+                // (けが → 怪我) is that word, even if it's usually in kanji.
+                if found.is_empty() && written.is_empty() && same_reading.len() == 1 { same_reading } else { found }
             };
-            for e in entries {
-                let best = levels.entry(e).or_insert(level);
-                *best = (*best).max(level);
+            let mut found = lookup(&written, &readings);
+            if found.is_empty() {
+                // あんないする → あんない, おさけ → さけ.
+                found = fallback_forms(&written, &readings)
+                    .iter()
+                    .map(|(w, r)| lookup(w, r))
+                    .find(|f| !f.is_empty())
+                    .unwrap_or_default();
             }
+            // One row is one word: when several dictionary words fit (ああ is
+            // both "like that" and "ah!"), keep the best.
+            let entry = match best_match(&written, &readings, &found) {
+                Some(w) => {
+                    matched += 1;
+                    (w.written.clone(), w.readings.clone())
+                }
+                None => (written, readings),
+            };
+            let best = levels.entry(entry).or_insert(level);
+            *best = (*best).max(level);
         }
     }
 
@@ -571,7 +591,9 @@ fn build_jlpt(lists: &[PathBuf]) -> Result<(), String> {
         return Err("the JLPT list did not read back the same".into());
     }
 
-    let name = format!("jlpt-waller-{date}.tsv");
+    // The app caches lists by name for good, so a changed list needs a new
+    // name even from the same download: add a hash of the contents.
+    let name = format!("jlpt-waller-{date}-{:08x}.tsv", fnv1a(text.as_bytes()) as u32);
     fs::create_dir_all(OUT_DIR).map_err(|e| format!("could not create {OUT_DIR}: {e}"))?;
     remove_old_lists(Path::new(OUT_DIR), "jlpt-", &name)?;
     let out = Path::new(OUT_DIR).join(&name);

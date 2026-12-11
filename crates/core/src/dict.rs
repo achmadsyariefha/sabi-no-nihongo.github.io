@@ -53,6 +53,19 @@ impl Word {
         self.usually_kana.then(|| self.written.first().map(String::as_str)).flatten()
     }
 
+    /// A new journal entry for this word: headword, reading, romaji and the
+    /// first sense. Not starred.
+    pub fn to_draft(&self) -> crate::EntryDraft {
+        crate::EntryDraft {
+            japanese: self.headword().to_owned(),
+            reading: self.reading().to_owned(),
+            romaji: crate::romaji::to_romaji(self.reading()),
+            translation: self.meaning(),
+            is_favorite: false,
+            ..Default::default()
+        }
+    }
+
     /// A short translation for the journal: the first sense's glosses.
     pub fn meaning(&self) -> String {
         self.senses.first().map(|s| s.join("; ")).unwrap_or_default()
