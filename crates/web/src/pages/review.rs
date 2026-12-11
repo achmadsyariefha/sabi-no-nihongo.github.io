@@ -256,7 +256,18 @@ pub fn ReviewPage() -> impl IntoView {
         if result.get_untracked().is_some() {
             return;
         }
-        let right = current.with_untracked(|c| c.as_ref().and_then(|c| quiz::check_reading(c, &typed.get_untracked())));
+        let text = typed.get_untracked();
+        let right = current.with_untracked(|c| {
+            let c = c.as_ref()?;
+            if mode() == QuizMode::FillBlank {
+                sentence_question.with_untracked(|q| match q {
+                    Some(SentenceQuestion::Fill(f)) => f.check_typed(c, &text),
+                    _ => None,
+                })
+            } else {
+                quiz::check_reading(c, &text)
+            }
+        });
         if right.is_some() {
             result.set(right);
         }
@@ -320,7 +331,9 @@ pub fn ReviewPage() -> impl IntoView {
                 }
                 "ArrowLeft" if !due => go_to(index.get_untracked().saturating_sub(1)),
                 "ArrowRight" if !due => go_to(index.get_untracked() + 1),
-                k if matches!(mode(), QuizMode::Choice | QuizMode::FillBlank | QuizMode::Listen) => {
+                k if matches!(mode(), QuizMode::Choice | QuizMode::Listen)
+                    || (mode() == QuizMode::FillBlank && !state.fill_blank_typed()) =>
+                {
                     if let Some(n) = k.parse::<usize>().ok().filter(|n| (1..=CHOICES).contains(n)) {
                         pick(n - 1);
                     }
@@ -453,6 +466,30 @@ pub fn ReviewPage() -> impl IntoView {
                     })
                     .collect_view()}
             </div>
+            <Show when=move || mode() == QuizMode::FillBlank>
+                <div
+                    class="flex items-center bg-zinc-100 dark:bg-dim-800 p-1 rounded-xl border border-zinc-200 dark:border-dim-700"
+                    role="group"
+                    aria-label="How to answer Fill blank"
+                >
+                    {[(false, "Pick", "Pick the word from four"), (true, "Type", "Type the word, in kana or romaji")]
+                        .into_iter()
+                        .map(|(on, name, hint)| {
+                            view! {
+                                <button
+                                    type="button"
+                                    class=move || filter_btn(state.fill_blank_typed() == on)
+                                    aria-pressed=move || (state.fill_blank_typed() == on).to_string()
+                                    title=hint
+                                    on:click=move |_| state.set_fill_blank_typed(on)
+                                >
+                                    {name}
+                                </button>
+                            }
+                        })
+                        .collect_view()}
+                </div>
+            </Show>
             <Show when=move || state.jlpt.with(Option::is_some)>
                 <label class="ml-auto flex items-center gap-1.5">
                     <span class="text-zinc-500 dark:text-dim-400 font-semibold">"JLPT"</span>
@@ -513,6 +550,7 @@ pub fn ReviewPage() -> impl IntoView {
                 })
                 order
                 on_check_order=Callback::new(move |_| check_order())
+                fill_typed=state.fill_blank_typed()
                 typed
                 result
                 picked

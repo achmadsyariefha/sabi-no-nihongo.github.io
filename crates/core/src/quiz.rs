@@ -124,17 +124,25 @@ pub fn check_reading(entry: &DailyEntry, typed: &str) -> Option<bool> {
     if answers.is_empty() || typed.is_empty() {
         return None;
     }
+    Some(typed_key(typed).is_some_and(|k| answers.contains(&k)))
+}
+
+/// What was typed (kana, or romaji such as `taberu`) as a comparison key.
+/// `None` for romaji that doesn't spell kana.
+pub(crate) fn typed_key(typed: &str) -> Option<String> {
+    let typed = typed.trim();
     let as_kana = if typed.chars().all(|c| (c as u32) < 0x3000) {
         let joined: String = typed.chars().filter(|c| !c.is_whitespace()).collect();
-        match from_romaji(&joined) {
-            Some(kana) => kana,
-            None => return Some(false),
-        }
+        from_romaji(&joined)?
     } else {
         typed.to_owned()
     };
-    let typed_key = key(&as_kana);
-    Some(answers.contains(&typed_key))
+    Some(key(&as_kana))
+}
+
+/// `text` (kana) as a comparison key.
+pub(crate) fn kana_key(text: &str) -> String {
+    key(text)
 }
 
 /// A multiple-choice question: meanings to show and which one is right.

@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app. Until Phase 13 the reverse worked too; full backups (§20) are a new format |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15, audio settings and a listening mode in Phase 16, kanji practice in Phase 17, daily reminders in Phase 18.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15, audio settings and a listening mode in Phase 16, kanji practice in Phase 17, daily reminders in Phase 18, typed Fill blank answers in Phase 19.
 
 ### 1.1 Decisions
 
@@ -362,6 +362,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **16 — Audio & listening** | Voice and speed settings, auto-play on review cards, and a **Listen** quiz mode (see §23) |
 | **17 — Kanji practice** | The JLPT tab becomes **Study**, with **JLPT words** and **Kanji**: your kanji, their details and the words using them, and a meaning/reading quiz (see §24) |
 | **18 — Daily reminders** | An optional daily notification at a chosen time when today's goal isn't met or cards are due (see §25) |
+| **19 — Typing in Fill blank** | Fill blank can be answered by typing; Build splits long kana stretches at particles (see §26) |
 
 ---
 
@@ -536,7 +537,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Fill the blank | `find_word` looks for the word as saved, then its readings, then shorter stems down to the kanji (食べる → 食べ), since sentences use other forms. The hidden part is a fixed-width blank; options are the word and up to three other saved words, picked with 1–4. The English is shown as a clue |
 | Build the sentence | `pieces` splits a sentence (40 characters at most) into phrases: a run of kanji, katakana or other text plus the kana and punctuation after it (果物を, 食べるべきです). Sentences need 3 pieces; more than 6 are joined, shortest neighbours first. Checked by text, so identical pieces are interchangeable. **Clear** and **Don't know** as in the other modes |
 | No question | A word with no usable sentence is shown as a flashcard with a note, as in the other modes |
-| Not done | Typing the hidden word, splitting long kana runs at particles (a sentence all in kana is one piece, so it is skipped), audio |
+| Not done | Typing the hidden word and splitting long kana runs came in Phase 19 (see §26); audio in Phase 16 |
 
 ## 23. Audio & listening (Phase 16)
 
@@ -568,6 +569,15 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Showing | `services::notify`: through the service worker's `showNotification` when one is active (needed on phones; a click focuses or opens the app via `notificationclick` in `sw.js`), else `new Notification` from the page. Permission is read fresh from the browser each time, so one blocked in site settings shows as blocked |
 | Limits | Browsers can't run a closed web page on a timer, so a closed app reminds on next open that day. Push from the sync server or Periodic Background Sync could lift this later |
 
-## 26. Open questions
+## 26. Typing in Fill blank (Phase 19)
+
+| Concern | Choice |
+|---|---|
+| Switch | **Pick / Type** next to **Ask by**, shown in Fill blank. `Settings.fill_blank_typed`, per device, default Pick. The mode recorded in the review history stays `fillBlank` either way |
+| Typed answer | `FillBlank::check_typed`: right if it is the word as saved, the text hidden in the sentence, or one of the card's readings (kana or romaji, as in Type reading). A word hidden in kana also takes its romaji. Spaces are ignored. Keys 1–4 don't pick in Type |
+| Splitting | `sentence::pieces` also splits after 、, after を, and after は が に で も へ と when that particle directly follows a kanji or katakana word and at least two more kana come next. It doesn't split before る り れ ろ ら っ (上がる, 広がって) or after で before き け る れ ろ た て (できる, 茹でる). In the shipped sentences this raises those Build can use (3–6 pieces, ≤40 characters) from 24,413 to 26,124 of 28,206 |
+| Not done | Splitting all-hiragana sentences without particles; hints for typed answers |
+
+## 27. Open questions
 
 None blocking. Decisions are recorded in §1.1.

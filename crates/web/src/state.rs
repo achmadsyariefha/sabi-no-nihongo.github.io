@@ -172,6 +172,14 @@ impl AppState {
         self.settings.with(|s| s.auto_play)
     }
 
+    pub fn fill_blank_typed(self) -> bool {
+        self.settings.with(|s| s.fill_blank_typed)
+    }
+
+    pub fn set_fill_blank_typed(self, on: bool) {
+        self.settings.update(|s| s.fill_blank_typed = on);
+    }
+
     pub fn set_reminder(self, reminder: sabi_core::reminder::ReminderSettings) {
         self.settings.update(|s| s.reminder = reminder);
         crate::services::reminders::rearm(self);

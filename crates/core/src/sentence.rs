@@ -76,6 +76,23 @@ pub struct FillBlank {
     pub answer: usize,
 }
 
+impl FillBlank {
+    /// Whether a typed answer is right (Phase 19): the word as saved, as
+    /// hidden in the sentence, or its reading in kana or romaji. `None`
+    /// when nothing was typed.
+    pub fn check_typed(&self, card: &DailyEntry, typed: &str) -> Option<bool> {
+        let typed: String = typed.chars().filter(|c| !c.is_whitespace()).collect();
+        if typed.is_empty() {
+            return None;
+        }
+        if typed == card.japanese.trim() || typed == self.hidden || crate::quiz::check_reading(card, &typed) == Some(true) {
+            return Some(true);
+        }
+        let hidden_is_kana = self.hidden.chars().all(|c| matches!(c, '\u{3041}'..='\u{30ff}'));
+        Some(hidden_is_kana && crate::quiz::typed_key(&typed) == Some(crate::quiz::kana_key(&self.hidden)))
+    }
+}
+
 /// Builds a "Fill the blank" question for `card` from its sentences: one
 /// that contains the word, with the card and up to `CHOICES - 1` other
 /// saved words as options. `None` if no sentence has the word or there is
@@ -122,21 +139,40 @@ pub fn fill_blank(card: &DailyEntry, sentences: &[&Example], pool: &[DailyEntry]
 /// a run of kanji, katakana or other text followed by the kana and
 /// punctuation after it (果物を, 食べるべきです), roughly a phrase.
 /// Opening brackets start a piece; final punctuation stays on the last one.
+///
+/// Long kana stretches are split too (Phase 19): after 、 and を, and after
+/// a particle that directly follows a kanji or katakana word when more kana
+/// come next (ポケットベルは｜あなたのものですか). Verb endings that start
+/// like particles stay whole (上がる, 茹でる, できる).
 pub fn pieces(sentence: &str) -> Vec<String> {
+    let chars: Vec<char> = sentence.trim().chars().filter(|c| !c.is_whitespace()).collect();
     let mut out: Vec<String> = Vec::new();
     let mut current = String::new();
-    let mut in_tail = false;
-    for c in sentence.trim().chars() {
+    let (mut has_head, mut tail_kana, mut in_tail) = (false, 0usize, false);
+    for (i, &c) in chars.iter().enumerate() {
         let tail = is_hiragana(c) || matches!(c, '、' | '。' | '！' | '？' | '!' | '?' | '」' | '』' | '）' | ')' | '…' | '〜' | '～' | '・');
         if !tail && in_tail && !current.is_empty() {
             out.push(std::mem::take(&mut current));
-            in_tail = false;
-        }
-        if c.is_whitespace() {
-            continue;
+            (has_head, tail_kana, in_tail) = (false, 0, false);
         }
         current.push(c);
-        in_tail |= tail;
+        if tail {
+            in_tail = true;
+            tail_kana += usize::from(is_hiragana(c));
+        } else {
+            has_head = true;
+        }
+        let next = chars.get(i + 1).copied();
+        let kana_after = chars[i + 1..].iter().take_while(|&&r| is_hiragana(r)).count();
+        let ending = match c {
+            'で' => matches!(next, Some('き' | 'け' | 'る' | 'れ' | 'ろ' | 'た' | 'て')),
+            _ => matches!(next, Some('る' | 'り' | 'れ' | 'ろ' | 'ら' | 'っ')),
+        };
+        let particle = has_head && tail_kana == 1 && matches!(c, 'は' | 'が' | 'に' | 'で' | 'も' | 'へ' | 'と') && !ending && kana_after >= 2;
+        if (c == '、' || (c == 'を' && in_tail) || particle) && i + 1 < chars.len() {
+            out.push(std::mem::take(&mut current));
+            (has_head, tail_kana, in_tail) = (false, 0, false);
+        }
     }
     if !current.is_empty() {
         out.push(current);
@@ -255,6 +291,34 @@ mod tests {
         assert_eq!(pieces("もっと果物を食べるべきです。"), ["もっと", "果物を", "食べるべきです。"]);
         assert_eq!(pieces("私はコーヒーが好きです。"), ["私は", "コーヒーが", "好きです。"]);
         assert_eq!(pieces("彼は「はい」と言った。"), ["彼は", "「はい」と", "言った。"]);
+        // Phase 19: long kana stretches split after a particle, 、 and を.
+        assert_eq!(pieces("このポケットベルはあなたのものですか。"), ["この", "ポケットベルは", "あなたのものですか。"]);
+        assert_eq!(pieces("彼女はすぐそばに住んでいる。"), ["彼女は", "すぐそばに", "住んでいる。"]);
+        assert_eq!(pieces("ええ、そうですね。"), ["ええ、", "そうですね。"]);
+        // Verb endings that look like particles stay whole.
+        assert_eq!(pieces("温度が上がった。"), ["温度が", "上がった。"]);
+        assert_eq!(pieces("ココは言葉を理解できる。"), ["ココは", "言葉を", "理解できる。"]);
+        assert_eq!(pieces("麺を茹でる。"), ["麺を", "茹でる。"]);
+    }
+
+    #[test]
+    fn typed_fill_blank_answers() {
+        let nomu = card("n", "飲む", "のむ");
+        let other = card("o", "猫", "ねこ");
+        let e = ex("水が飲みたい。", "I want some water.");
+        let q = fill_blank(&nomu, &[&e], &[nomu.clone(), other], first).unwrap();
+        assert_eq!(q.hidden, "飲");
+        for right in ["飲む", "飲", "のむ", "nomu", " no mu "] {
+            assert_eq!(q.check_typed(&nomu, right), Some(true), "{right}");
+        }
+        for wrong in ["猫", "ねこ", "nomi"] {
+            assert_eq!(q.check_typed(&nomu, wrong), Some(false), "{wrong}");
+        }
+        assert_eq!(q.check_typed(&nomu, "  "), None);
+        // A word hidden in kana takes romaji for that kana.
+        let kore = card("k", "これ", "");
+        let q = fill_blank(&kore, &[&ex("これは本です。", "This is a book.")], &[kore.clone(), card("p", "本", "ほん")], first).unwrap();
+        assert_eq!(q.check_typed(&kore, "kore"), Some(true));
     }
 
     #[test]
