@@ -17,7 +17,7 @@ Hosted on GitHub Pages, so the app must be a **static site**: Rust compiled to W
 | Backup-compatible | Can import a JSON backup exported from the React app. Until Phase 13 the reverse worked too; full backups (§20) are a new format |
 | Ready for a backend later | Same core crate can power an Axum server that replaces `japanese-daily-word-backend` |
 
-**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15, audio settings and a listening mode in Phase 16.
+**Not in v1:** accounts, cloud sync, dictionary lookup, native mobile app, spaced repetition. SM-2 came in Phase 4, optional sync in Phase 5, dictionary lookup in Phase 6, account controls in Phase 7, inflected-form, romaji and kanji lookup in Phase 8, quiz modes and review stats in Phase 9, example sentences in Phase 10, synced review history in Phase 11, JLPT levels in Phase 12, full backups in Phase 13, study by JLPT level in Phase 14, sentence quizzes in Phase 15, audio settings and a listening mode in Phase 16, kanji practice in Phase 17.
 
 ### 1.1 Decisions
 
@@ -360,6 +360,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **14 — Study by JLPT level** | A **JLPT** page lists each level's words with dictionary meanings and how many are in the journal, filters to learn / in journal, and adds a word in one tap (`JlptList::at_level`, `in_journal`, `dictionary_words`, `Word::to_draft`) (see §21) |
 | **15 — Sentence quizzes** | Two Review modes from the Tatoeba sentences: **Fill the blank** and **Build the sentence** (`core::sentence`) (see §22) |
 | **16 — Audio & listening** | Voice and speed settings, auto-play on review cards, and a **Listen** quiz mode (see §23) |
+| **17 — Kanji practice** | The JLPT tab becomes **Study**, with **JLPT words** and **Kanji**: your kanji, their details and the words using them, and a meaning/reading quiz (see §24) |
 
 ---
 
@@ -546,6 +547,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Listen mode | `QuizMode::Listen`: the word is read when the card appears (always, auto-play or not), a big button plays it again, and the meanings are picked as in Pick meaning (`picks_meaning`). The word appears once answered. Without speech support the card falls back to a flashcard |
 | Auto-play | Reads each card when it appears in Flashcards and Pick meaning, not in modes where the sound tells the answer (`hides_sound`: Type reading, Fill blank) or the sentence modes; once answered, reads the word, or the full sentence in the sentence modes. Leaving the page stops speech |
 
-## 24. Open questions
+## 24. Kanji practice (Phase 17)
+
+| Concern | Choice |
+|---|---|
+| Page | The fifth tab is renamed **Study** (still `/jlpt`) and has two views: **JLPT words** (Phase 14) and **Kanji**. The view isn't remembered between visits |
+| Your kanji | `kanji::your_kanji(entries, list)`: kanji in the saved words that the kanji list knows, each with the ids of the words using it; most used in your words first, then most common. The kanji list loads with the dictionary when the view opens |
+| Details | Tap a kanji: meanings, on and kun readings, strokes, grade, frequency rank, and your words with it |
+| Quiz | **Quiz me**: a random kanji of yours, alternately its meaning (`short_meaning`: first two meanings, without "radical" notes or "10**16") or its reading (`short_reading`: first on and kun, okurigana in brackets). Wrong options from your other kanji, plus the 30 most common when you have fewer than 8. Score kept for the session only; not part of SRS or the review history |
+| Not done | Kanji SRS, stroke order, writing practice |
+
+## 25. Open questions
 
 None blocking. Decisions are recorded in §1.1.

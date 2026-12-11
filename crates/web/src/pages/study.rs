@@ -9,6 +9,7 @@ use sabi_core::dict::{Word, search_key};
 use sabi_core::jlpt;
 
 use crate::components::icon::{Icon, IconName};
+use crate::components::kanji_study::KanjiStudy;
 use crate::services::dictionary;
 use crate::state::use_app_state;
 
@@ -48,7 +49,7 @@ fn chip(active: bool) -> String {
 }
 
 #[component]
-pub fn StudyPage() -> impl IntoView {
+fn JlptWords() -> impl IntoView {
     let state = use_app_state();
     let level = RwSignal::new(5u8);
     let which = RwSignal::new(Which::All);
@@ -277,14 +278,10 @@ pub fn StudyPage() -> impl IntoView {
     };
 
     view! {
-        <div class="max-w-3xl mx-auto space-y-5">
-            <div>
-                <p class="text-xs font-semibold uppercase tracking-wider text-sakura-600 dark:text-sakura-400">"Study by JLPT level"</p>
-                <h1 class="text-2xl font-bold text-zinc-900 dark:text-white">"JLPT words"</h1>
-                <p class="text-sm text-zinc-500 dark:text-dim-400">
-                    "See which words of each level you have, and add new ones to your journal in one tap. Added words are dated today and go into review like any other."
-                </p>
-            </div>
+        <div class="space-y-5">
+            <p class="text-sm text-zinc-500 dark:text-dim-400">
+                "See which words of each level you have, and add new ones to your journal in one tap. Added words are dated today and go into review like any other."
+            </p>
             <Show
                 when=move || state.jlpt.with(Option::is_some)
                 fallback=|| view! { <p class="py-12 text-center text-sm text-zinc-500 dark:text-dim-400">"Loading the JLPT lists…"</p> }
@@ -334,6 +331,51 @@ pub fn StudyPage() -> impl IntoView {
                     "Levels from Jonathan Waller's JLPT lists (CC BY), unofficial. Meanings from JMdict (EDRDG, CC BY-SA 4.0)."
                 </p>
             </Show>
+        </div>
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Words,
+    Kanji,
+}
+
+/// The Study page: JLPT words by level (Phase 14) and your kanji (Phase 17).
+#[component]
+pub fn StudyPage() -> impl IntoView {
+    let view = RwSignal::new(View::Words);
+    let tab = move |v: View, name: &'static str| {
+        view! {
+            <button
+                type="button"
+                role="tab"
+                class=move || format!("{} px-4 py-1.5", chip(view.get() == v))
+                aria-selected=move || (view.get() == v).to_string()
+                on:click=move |_| view.set(v)
+            >
+                {name}
+            </button>
+        }
+    };
+    view! {
+        <div class="max-w-3xl mx-auto space-y-5">
+            <div class="space-y-3">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-sakura-600 dark:text-sakura-400">"Study"</p>
+                    <h1 class="text-2xl font-bold text-zinc-900 dark:text-white">
+                        {move || if view.get() == View::Words { "JLPT words" } else { "Your kanji" }}
+                    </h1>
+                </div>
+                <div class="flex gap-2" role="tablist" aria-label="What to study">
+                    {tab(View::Words, "JLPT words")}
+                    {tab(View::Kanji, "Kanji")}
+                </div>
+            </div>
+            {move || match view.get() {
+                View::Words => view! { <JlptWords /> }.into_any(),
+                View::Kanji => view! { <KanjiStudy /> }.into_any(),
+            }}
         </div>
     }
 }

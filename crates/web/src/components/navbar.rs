@@ -17,7 +17,7 @@ const TABS: [Tab; 5] = [
     Tab { href: "/vault", label: "Word Vault", short: "Vault", icon: IconName::BookOpen },
     Tab { href: "/calendar", label: "Calendar", short: "Calendar", icon: IconName::Calendar },
     Tab { href: "/review", label: "Review", short: "Review", icon: IconName::Layers },
-    Tab { href: "/jlpt", label: "JLPT", short: "JLPT", icon: IconName::GraduationCap },
+    Tab { href: "/jlpt", label: "Study", short: "Study", icon: IconName::GraduationCap },
 ];
 
 #[component]
