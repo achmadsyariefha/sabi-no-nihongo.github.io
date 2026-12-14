@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod backup;
 pub mod calendar;
+pub mod conjugate;
 pub mod date;
 pub mod deinflect;
 pub mod dict;

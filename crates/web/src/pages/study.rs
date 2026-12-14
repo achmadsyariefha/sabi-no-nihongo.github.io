@@ -8,6 +8,7 @@ use leptos::task::spawn_local;
 use sabi_core::dict::{Word, search_key};
 use sabi_core::{jlpt, lists};
 
+use crate::components::forms_study::FormsStudy;
 use crate::components::grammar_study::GrammarStudy;
 use crate::components::icon::{Icon, IconName};
 use crate::components::kanji_study::KanjiStudy;
@@ -351,10 +352,11 @@ enum View {
     Words,
     Kanji,
     Grammar,
+    Forms,
 }
 
-/// The Study page: JLPT words by level (Phase 14), your kanji (Phase 17) and
-/// grammar notes (Phase 27).
+/// The Study page: JLPT words by level (Phase 14), your kanji (Phase 17),
+/// grammar notes (Phase 27) and word forms (Phase 28).
 #[component]
 pub fn StudyPage() -> impl IntoView {
     let view = RwSignal::new(View::Words);
@@ -381,6 +383,7 @@ pub fn StudyPage() -> impl IntoView {
                             View::Words => "JLPT words",
                             View::Kanji => "Your kanji",
                             View::Grammar => "Grammar notes",
+                            View::Forms => "Word forms",
                         }}
                     </h1>
                 </div>
@@ -388,12 +391,14 @@ pub fn StudyPage() -> impl IntoView {
                     {tab(View::Words, "JLPT words")}
                     {tab(View::Kanji, "Kanji")}
                     {tab(View::Grammar, "Grammar")}
+                    {tab(View::Forms, "Forms")}
                 </div>
             </div>
             {move || match view.get() {
                 View::Words => view! { <JlptWords /> }.into_any(),
                 View::Kanji => view! { <KanjiStudy /> }.into_any(),
                 View::Grammar => view! { <GrammarStudy /> }.into_any(),
+                View::Forms => view! { <FormsStudy /> }.into_any(),
             }}
         </div>
     }

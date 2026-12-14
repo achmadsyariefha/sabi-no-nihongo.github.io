@@ -371,6 +371,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **25 — Word lists** | Named lists kept as `list:<name>` tags (`core::lists`): pick in the word form, filter and export in the Vault, review one list (see §32) |
 | **26 — Manage word lists** | Rename, merge and delete lists, add many words at once in the Vault, and file added JLPT words into a list (see §33) |
 | **27 — Grammar notes** | 30 built-in beginner grammar points on the Study page, with your words linked to them (see §34) |
+| **28 — Word forms** | Conjugations of your saved verbs and adjectives on the Study page, with a quiz (see §35) |
 
 ---
 
@@ -668,6 +669,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Study | **Grammar** view: search, **With my words**, and per point its linked words (with their example sentence) and a search to link more |
 | Word form | A **Grammar** choice; cards show linked points as their own chips |
 
-## 35. Open questions
+## 35. Word forms (Phase 28)
+
+| Concern | Choice |
+|---|---|
+| Rules | `core::conjugate`, the opposite of `deinflect`. The class comes from the word's JMdict part of speech (first one that conjugates). Covers る- and う-verbs, する, 来る, 行く, ある, くれる, honorific 〜る (くださる), 問う, い- and な-adjectives and いい. Literary classes (愛する, 信ずる) get no forms rather than wrong ones |
+| Checking | A test conjugates every covered word in the shipped dictionary and undoes each form with the separate `deinflect` rules; irregular classes have their own tests |
+| Your words | Matched to the dictionary by spelling and reading, then shared meaning (帰る and 変える, or the two いる). Nothing is stored: forms are worked out when shown |
+| Left out | "Want", "can", passive, causative, "let's" and command for a short list of verbs nobody does on purpose (分かる, できる, ある…). Other forms that are correct but rarely said are still shown |
+| Quiz | Types a named form; basic forms (polite, negative, past, negative past, て) or all. Accepts kana, romaji or the written form, and ではない for じゃない. Score is for the session only, with no change to schedules or history |
+
+## 36. Open questions
 
 None blocking. Decisions are recorded in §1.1.
