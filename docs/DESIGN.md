@@ -373,6 +373,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **27 — Grammar notes** | 30 built-in beginner grammar points on the Study page, with your words linked to them (see §34) |
 | **28 — Word forms** | Conjugations of your saved verbs and adjectives on the Study page, with a quiz (see §35) |
 | **29 — Grammar quiz** | Fill-the-gap questions on the grammar points, with a score for each (see §36) |
+| **30 — Study overview** | What needs work in each part of the Study page, the last tab remembered, grammar in Your progress (see §37) |
 
 ---
 
@@ -689,6 +690,14 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Score | Worked out from the history: right answers among the last 5 per point. Under 80% is **To reread** |
 | Order | Random, weighted from 6 (nothing right lately, or not tried) to 1 (five right of five); never the same point twice in a row. No schedule: 30 points don't need one |
 
-## 37. Open questions
+## 37. Study overview (Phase 30)
+
+| Concern | Choice |
+|---|---|
+| Overview | One card per part of the Study page, plus word reviews (links to Review). Numbers are worked out from what is already saved; anything due or weak is in the accent colour. Kanji and forms wait for the dictionary, the rest shows at once |
+| Last tab | `Settings::study_tab`, on this device like the other settings; first time, Overview |
+| Your progress | Grammar quiz answers of the last 30 days get a tile like kanji (§31): share right and points missed most. Both come from `history::QuizStats` |
+
+## 38. Open questions
 
 None blocking. Decisions are recorded in §1.1.

@@ -188,6 +188,19 @@ pub fn scores(history: &[ReviewEvent]) -> BTreeMap<&'static str, Score> {
     out
 }
 
+/// How many points are weak, going well, and not tried yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub weak: usize,
+    pub good: usize,
+    pub untried: usize,
+}
+
+pub fn tally(scores: &BTreeMap<&'static str, Score>) -> Tally {
+    let weak = scores.values().filter(|s| s.is_weak()).count();
+    Tally { weak, good: scores.len() - weak, untried: grammar::POINTS.len() - scores.len() }
+}
+
 fn build(point: &'static Point, example: usize, gap: &Gap, rand_below: &mut impl FnMut(usize) -> usize) -> Option<Question> {
     let (before, rest) = gap.0.split_once('[')?;
     let (right, after) = rest.split_once(']')?;
@@ -273,6 +286,9 @@ mod tests {
         assert_eq!(s.len(), 2);
         assert_eq!(s["wa"], Score { right: 4, total: 5 });
         assert!(!s["wa"].is_weak());
+        assert_eq!(tally(&s), Tally { weak: 0, good: 2, untried: POINTS.len() - 2 });
+        let worse = scores(&[ev(0, &wa, false)]);
+        assert_eq!(tally(&worse), Tally { weak: 1, good: 0, untried: POINTS.len() - 1 });
         assert!(Score { right: 3, total: 5 }.is_weak());
         assert!(Score { right: 0, total: 1 }.is_weak());
         assert!(!Score::default().is_weak());

@@ -135,13 +135,38 @@ pub struct ReviewStats {
     pub new: usize,
     pub learning: usize,
     pub mature: usize,
-    /// Kanji quiz answers in the last 30 days and the share right (Phase 24).
-    /// The figures above are words only; the streak counts every answer.
-    pub kanji_reviewed_30: u32,
-    pub kanji_accuracy_30: Option<u32>,
-    /// Kanji missed in the last 30 days, most misses first (at most 5);
-    /// `id` is the kanji itself.
-    pub kanji_missed: Vec<Missed>,
+    /// Quiz answers on kanji (Phase 24; a missed `id` is the kanji itself)
+    /// and grammar (Phase 30; the point's id). The figures above are words
+    /// only; the streak counts every answer.
+    pub kanji: QuizStats,
+    pub grammar: QuizStats,
+}
+
+/// Answers in a quiz over the last 30 days.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuizStats {
+    pub answers: u32,
+    /// Percent right; `None` with no answers.
+    pub accuracy: Option<u32>,
+    /// Most misses first (at most 5).
+    pub missed: Vec<Missed>,
+}
+
+impl QuizStats {
+    /// From wrong and total answers per kanji or point.
+    fn new(counts: BTreeMap<String, (u32, u32)>) -> Self {
+        let (wrong, answers) = counts.values().fold((0, 0), |(w, t), (wrong, total)| (w + wrong, t + total));
+        let missed = counts.into_iter().map(|(id, (wrong, total))| Missed { id, wrong, total });
+        Self { answers, accuracy: percent(answers - wrong, answers), missed: most_missed(missed) }
+    }
+}
+
+/// The five missed most.
+fn most_missed(all: impl Iterator<Item = Missed>) -> Vec<Missed> {
+    let mut list: Vec<Missed> = all.filter(|m| m.wrong > 0).collect();
+    list.sort_by(|a, b| b.wrong.cmp(&a.wrong).then(a.total.cmp(&b.total)).then(a.id.cmp(&b.id)));
+    list.truncate(5);
+    list
 }
 
 fn percent(correct: u32, total: u32) -> Option<u32> {
@@ -182,8 +207,8 @@ impl ReviewStats {
         }
         let mut by_day: BTreeMap<DateKey, DayStat> = BTreeMap::new();
         let mut missed: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
-        let mut kanji_missed: BTreeMap<char, (u32, u32)> = BTreeMap::new();
-        let (mut kanji_right, mut kanji_total) = (0, 0);
+        let mut kanji: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+        let mut grammar: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut month_start = today;
         for _ in 1..30 {
             month_start = month_start.prev();
@@ -193,11 +218,14 @@ impl ReviewStats {
             if day < first || day > today {
                 continue;
             }
-            if let Some(k) = e.kanji() {
+            let quiz = match (e.kanji(), e.grammar()) {
+                (Some(k), _) => Some((&mut kanji, k.to_string())),
+                (_, Some(p)) => Some((&mut grammar, p.id.to_owned())),
+                _ => None,
+            };
+            if let Some((counts, id)) = quiz {
                 if day >= month_start {
-                    kanji_total += 1;
-                    kanji_right += u32::from(e.correct);
-                    let m = kanji_missed.entry(k).or_default();
+                    let m = counts.entry(id).or_default();
                     m.1 += 1;
                     m.0 += u32::from(!e.correct);
                 }
@@ -233,13 +261,9 @@ impl ReviewStats {
         let (c30, t30) = since(30);
 
         let alive = |id: &str| entries.iter().any(|e| e.id == id);
-        let mut most_missed: Vec<Missed> = missed
-            .into_iter()
-            .filter(|(id, (wrong, _))| *wrong > 0 && alive(id))
-            .map(|(id, (wrong, total))| Missed { id: id.to_owned(), wrong, total })
-            .collect();
-        most_missed.sort_by(|a, b| b.wrong.cmp(&a.wrong).then(a.total.cmp(&b.total)).then(a.id.cmp(&b.id)));
-        most_missed.truncate(5);
+        let most_missed = most_missed(
+            missed.into_iter().filter(|(id, _)| alive(id)).map(|(id, (wrong, total))| Missed { id: id.to_owned(), wrong, total }),
+        );
 
         let (mut new, mut learning, mut mature) = (0, 0, 0);
         for e in entries {
@@ -263,22 +287,10 @@ impl ReviewStats {
             new,
             learning,
             mature,
-            kanji_reviewed_30: kanji_total,
-            kanji_accuracy_30: percent(kanji_right, kanji_total),
-            kanji_missed: most_missed_kanji(kanji_missed),
+            kanji: QuizStats::new(kanji),
+            grammar: QuizStats::new(grammar),
         }
     }
-}
-
-fn most_missed_kanji(counts: BTreeMap<char, (u32, u32)>) -> Vec<Missed> {
-    let mut list: Vec<Missed> = counts
-        .into_iter()
-        .filter(|(_, (wrong, _))| *wrong > 0)
-        .map(|(k, (wrong, total))| Missed { id: k.to_string(), wrong, total })
-        .collect();
-    list.sort_by(|a, b| b.wrong.cmp(&a.wrong).then(a.total.cmp(&b.total)).then(a.id.cmp(&b.id)));
-    list.truncate(5);
-    list
 }
 
 #[cfg(test)]
@@ -333,10 +345,12 @@ mod tests {
         assert_eq!(s.accuracy_30, Some(50));
         assert_eq!(s.days.iter().map(|d| d.reviewed).sum::<u32>(), 2);
         assert_eq!(s.most_missed.len(), 1);
-        assert_eq!(s.kanji_reviewed_30, 5);
-        assert_eq!(s.kanji_accuracy_30, Some(40));
-        let missed: Vec<(&str, u32, u32)> = s.kanji_missed.iter().map(|m| (m.id.as_str(), m.wrong, m.total)).collect();
+        assert_eq!(s.kanji.answers, 5);
+        assert_eq!(s.kanji.accuracy, Some(40));
+        let missed: Vec<(&str, u32, u32)> = s.kanji.missed.iter().map(|m| (m.id.as_str(), m.wrong, m.total)).collect();
         assert_eq!(missed, [("学", 2, 2), ("校", 1, 2)]);
+        assert_eq!((s.grammar.answers, s.grammar.accuracy), (1, Some(0)));
+        assert_eq!(s.grammar.missed, [Missed { id: "wa".into(), wrong: 1, total: 1 }]);
         assert_eq!(s.streak, 4, "kanji and grammar days count toward the streak");
     }
 

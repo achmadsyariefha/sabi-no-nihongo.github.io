@@ -47,6 +47,19 @@ impl SpeechRate {
     }
 }
 
+/// The parts of the Study page (Phase 30).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StudyTab {
+    #[default]
+    Overview,
+    /// JLPT words.
+    Words,
+    Kanji,
+    Grammar,
+    Forms,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -64,6 +77,8 @@ pub struct Settings {
     pub reminder: ReminderSettings,
     /// Answer "Fill blank" by typing the word instead of picking it (Phase 19).
     pub fill_blank_typed: bool,
+    /// The Study page opens where you left it.
+    pub study_tab: StudyTab,
 }
 
 impl Theme {
@@ -91,6 +106,7 @@ mod tests {
         assert_eq!(old.theme, Theme::Light);
         // Settings from before Phase 16 read at the learning speed, no auto-play.
         assert_eq!((old.voice, old.speech_rate, old.auto_play), (None, SpeechRate::Learning, false));
+        assert_eq!(old.study_tab, StudyTab::Overview);
     }
 
     #[test]
@@ -98,7 +114,7 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview"}"#
         );
     }
 
