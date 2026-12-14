@@ -10,6 +10,7 @@ pub mod entry_form;
 pub mod footer;
 pub mod heatmap;
 pub mod forms_study;
+pub mod grammar_quiz;
 pub mod grammar_study;
 pub mod icon;
 pub mod jlpt_badge;

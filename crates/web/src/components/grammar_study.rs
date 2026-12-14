@@ -4,9 +4,11 @@
 use leptos::prelude::*;
 use sabi_core::EntryDraft;
 use sabi_core::grammar::{self, POINTS, Point};
+use sabi_core::grammar_quiz;
 use sabi_core::jlpt;
 use sabi_core::model::sort_newest_first;
 
+use crate::components::grammar_quiz::GrammarQuiz;
 use crate::components::icon::{Icon, IconName};
 use crate::services::speech;
 use crate::state::use_app_state;
@@ -16,11 +18,23 @@ const SUGGESTIONS: usize = 8;
 const CHIP: &str = "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium border transition-colors";
 const INPUT: &str = "w-full border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 text-sm focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800";
 
+/// Which points to list.
+#[derive(Clone, Copy, PartialEq)]
+enum Which {
+    All,
+    /// With your words linked to them.
+    Mine,
+    /// Answered wrong lately in the quiz (Phase 29).
+    Weak,
+}
+
 #[component]
 pub fn GrammarStudy() -> impl IntoView {
     let state = use_app_state();
     let query = RwSignal::new(String::new());
-    let mine_only = RwSignal::new(false);
+    let which = RwSignal::new(Which::All);
+    let quizzing = RwSignal::new(false);
+    let scores = Memo::new(move |_| state.history.with(|h| grammar_quiz::scores(h)));
     let open = RwSignal::new(None::<&'static str>);
 
     // Words linked to each point, in the order of POINTS.
@@ -31,15 +45,65 @@ pub fn GrammarStudy() -> impl IntoView {
     });
     let count_of = move |id: &str| POINTS.iter().position(|p| p.id == id).map_or(0, |i| counts.with(|c| c[i]));
     let shown = Memo::new(move |_| {
-        let mine = mine_only.get();
-        grammar::search(&query.get()).into_iter().filter(|p| !mine || count_of(p.id) > 0).map(|p| p.id).collect::<Vec<_>>()
+        let which = which.get();
+        grammar::search(&query.get())
+            .into_iter()
+            .filter(|p| match which {
+                Which::All => true,
+                Which::Mine => count_of(p.id) > 0,
+                Which::Weak => scores.with(|s| s.get(p.id).is_some_and(|s| s.is_weak())),
+            })
+            .map(|p| p.id)
+            .collect::<Vec<_>>()
     });
+    let filter = move |value: Which, label: &'static str| {
+        view! {
+            <button
+                type="button"
+                class=move || {
+                    format!(
+                        "{CHIP} flex-1 whitespace-nowrap justify-center py-2 {}",
+                        if which.get() == value {
+                            "bg-zinc-900 dark:bg-white border-zinc-900 dark:border-white text-white dark:text-dim-900"
+                        } else {
+                            "bg-white dark:bg-dim-900 border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:border-zinc-400"
+                        },
+                    )
+                }
+                aria-pressed=move || (which.get() == value).to_string()
+                on:click=move |_| which.update(|w| *w = if *w == value { Which::All } else { value })
+            >
+                {label}
+            </button>
+        }
+    };
 
     view! {
         <div class="space-y-5">
-            <p class="text-sm text-zinc-500 dark:text-dim-400">
-                {POINTS.len()} " beginner points with examples. Open one to link words from your journal that show it."
-            </p>
+            <div class="flex items-center justify-between gap-3">
+                <p class="text-sm text-zinc-500 dark:text-dim-400">
+                    {POINTS.len()} " beginner points with examples. Open one to link words from your journal that show it."
+                </p>
+                <button
+                    type="button"
+                    class=move || {
+                        format!(
+                            "shrink-0 px-4 py-2 rounded-full text-xs font-bold {}",
+                            if quizzing.get() {
+                                "bg-zinc-200 dark:bg-dim-800 text-zinc-700 dark:text-dim-200"
+                            } else {
+                                "bg-sakura-500 hover:bg-sakura-600 text-white"
+                            },
+                        )
+                    }
+                    on:click=move |_| quizzing.update(|q| *q = !*q)
+                >
+                    {move || if quizzing.get() { "Stop quiz" } else { "Quiz me" }}
+                </button>
+            </div>
+            <Show when=move || quizzing.get()>
+                <GrammarQuiz scores />
+            </Show>
             <div class="flex flex-col sm:flex-row gap-3">
                 <label class="relative flex-1">
                     <span class="sr-only">"Search grammar"</span>
@@ -54,23 +118,10 @@ pub fn GrammarStudy() -> impl IntoView {
                         on:input=move |ev| query.set(event_target_value(&ev))
                     />
                 </label>
-                <button
-                    type="button"
-                    class=move || {
-                        format!(
-                            "{CHIP} justify-center py-2 {}",
-                            if mine_only.get() {
-                                "bg-zinc-900 dark:bg-white border-zinc-900 dark:border-white text-white dark:text-dim-900"
-                            } else {
-                                "bg-white dark:bg-dim-900 border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:border-zinc-400"
-                            },
-                        )
-                    }
-                    aria-pressed=move || mine_only.get().to_string()
-                    on:click=move |_| mine_only.update(|m| *m = !*m)
-                >
-                    "With my words"
-                </button>
+                <div class="flex gap-2">
+                    {filter(Which::Mine, "With my words")}
+                    {filter(Which::Weak, "To reread")}
+                </div>
             </div>
             <Show
                 when=move || shown.with(|s| !s.is_empty())
@@ -78,10 +129,14 @@ pub fn GrammarStudy() -> impl IntoView {
                     view! {
                         <p class="py-12 text-center text-sm text-zinc-500 dark:text-dim-400">
                             {move || {
-                                if mine_only.get() && query.with(|q| q.trim().is_empty()) {
-                                    "You haven't linked any words yet. Open a point and add some."
-                                } else {
-                                    "No grammar points match."
+                                match which.get() {
+                                    Which::Mine if query.with(|q| q.trim().is_empty()) => {
+                                        "You haven't linked any words yet. Open a point and add some."
+                                    }
+                                    Which::Weak if query.with(|q| q.trim().is_empty()) => {
+                                        "Nothing to reread. Points you get wrong in the quiz show up here."
+                                    }
+                                    _ => "No grammar points match.",
                                 }
                             }}
                         </p>
@@ -105,6 +160,25 @@ pub fn GrammarStudy() -> impl IntoView {
                                                 <span class="block font-jp text-lg font-bold text-zinc-900 dark:text-white">{p.title}</span>
                                                 <span class="block text-sm text-zinc-600 dark:text-dim-300">{p.meaning}</span>
                                             </span>
+                                            {move || {
+                                                scores
+                                                    .with(|s| s.get(p.id).copied())
+                                                    .map(|s| {
+                                                        let look = if s.is_weak() {
+                                                            "text-rose-600 dark:text-rose-400"
+                                                        } else {
+                                                            "text-zinc-500 dark:text-dim-400"
+                                                        };
+                                                        view! {
+                                                            <span
+                                                                class=format!("shrink-0 text-[11px] font-semibold {look}")
+                                                                title="Right in your latest quiz answers (up to 5)"
+                                                            >
+                                                                {format!("{}/{} right", s.right, s.total)}
+                                                            </span>
+                                                        }
+                                                    })
+                                            }}
                                             {move || {
                                                 let n = count_of(p.id);
                                                 (n > 0)
