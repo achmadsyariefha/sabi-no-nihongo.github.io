@@ -52,7 +52,7 @@ pub fn spoken(entry: &DailyEntry) -> Option<String> {
     Some(if particle { to_katakana(&reading) } else { reading })
 }
 
-fn to_katakana(text: &str) -> String {
+pub(crate) fn to_katakana(text: &str) -> String {
     text.chars().map(|c| if matches!(c, 'ぁ'..='ゖ') { char::from_u32(c as u32 + 0x60).unwrap_or(c) } else { c }).collect()
 }
 

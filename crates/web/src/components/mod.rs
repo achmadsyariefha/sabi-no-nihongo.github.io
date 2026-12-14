@@ -17,6 +17,7 @@ pub mod jlpt_badge;
 pub mod list_picker;
 pub mod listening_study;
 pub mod kanji_study;
+pub mod numbers_study;
 pub mod reminder_settings;
 pub mod navbar;
 pub mod quiz_card;

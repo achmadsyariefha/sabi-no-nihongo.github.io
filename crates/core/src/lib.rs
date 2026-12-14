@@ -21,6 +21,7 @@ pub mod kanji;
 pub mod listening;
 pub mod lists;
 pub mod model;
+pub mod numbers;
 pub mod proverbs;
 pub mod quiz;
 pub mod reminder;

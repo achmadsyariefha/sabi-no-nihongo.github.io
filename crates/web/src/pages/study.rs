@@ -15,6 +15,7 @@ use crate::components::icon::{Icon, IconName};
 use crate::components::kanji_study::KanjiStudy;
 use crate::components::list_picker::ListNameInput;
 use crate::components::listening_study::ListeningStudy;
+use crate::components::numbers_study::NumbersStudy;
 use crate::components::study_overview::StudyOverview;
 use crate::services::dictionary;
 use crate::state::use_app_state;
@@ -352,8 +353,8 @@ fn JlptWords() -> impl IntoView {
 }
 
 /// The Study page: JLPT words by level (Phase 14), your kanji (Phase 17),
-/// grammar notes (Phase 27), word forms (Phase 28) and listening (Phase 33),
-/// with an overview of them all (Phase 30). Opens on the part you were last on.
+/// grammar notes (Phase 27), word forms (Phase 28), listening (Phase 33) and
+/// numbers (Phase 35), with an overview of them all (Phase 30). Opens on the part you were last on.
 #[component]
 pub fn StudyPage() -> impl IntoView {
     let state = use_app_state();
@@ -384,6 +385,7 @@ pub fn StudyPage() -> impl IntoView {
                             StudyTab::Grammar => "Grammar notes",
                             StudyTab::Forms => "Word forms",
                             StudyTab::Listening => "Listening",
+                            StudyTab::Numbers => "Numbers and counters",
                         }}
                     </h1>
                 </div>
@@ -394,6 +396,7 @@ pub fn StudyPage() -> impl IntoView {
                     {tab(StudyTab::Grammar, "Grammar")}
                     {tab(StudyTab::Forms, "Forms")}
                     {tab(StudyTab::Listening, "Listening")}
+                    {tab(StudyTab::Numbers, "Numbers")}
                 </div>
             </div>
             {move || match view.get() {
@@ -403,6 +406,7 @@ pub fn StudyPage() -> impl IntoView {
                 StudyTab::Grammar => view! { <GrammarStudy /> }.into_any(),
                 StudyTab::Forms => view! { <FormsStudy /> }.into_any(),
                 StudyTab::Listening => view! { <ListeningStudy /> }.into_any(),
+                StudyTab::Numbers => view! { <NumbersStudy /> }.into_any(),
             }}
         </div>
     }
