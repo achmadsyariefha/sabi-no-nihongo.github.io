@@ -372,6 +372,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **26 — Manage word lists** | Rename, merge and delete lists, add many words at once in the Vault, and file added JLPT words into a list (see §33) |
 | **27 — Grammar notes** | 30 built-in beginner grammar points on the Study page, with your words linked to them (see §34) |
 | **28 — Word forms** | Conjugations of your saved verbs and adjectives on the Study page, with a quiz (see §35) |
+| **29 — Grammar quiz** | Fill-the-gap questions on the grammar points, with a score for each (see §36) |
 
 ---
 
@@ -679,6 +680,15 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Left out | "Want", "can", passive, causative, "let's" and command for a short list of verbs nobody does on purpose (分かる, できる, ある…). Other forms that are correct but rarely said are still shown |
 | Quiz | Types a named form; basic forms (polite, negative, past, negative past, て) or all. Accepts kana, romaji or the written form, and ではない for じゃない. Score is for the session only, with no change to schedules or history |
 
-## 36. Open questions
+## 36. Grammar quiz (Phase 29)
+
+| Concern | Choice |
+|---|---|
+| Questions | `core::grammar_quiz::GAPS`: a gap and three wrong choices for each of the 60 examples, written by hand, because a random particle is often right too (今日が寒い). A wrong choice either breaks the sentence or doesn't say what its English says. A test checks that each gap filled in is the example itself |
+| Answers | Review history events with the id `grammar:<point>`, like kanji answers (§31): they sync, back up, and count toward the streak and reviews per day, with no server change. `ReviewEvent::is_word` keeps both out of word accuracy. Versions before Phase 29 count them in their word accuracy |
+| Score | Worked out from the history: right answers among the last 5 per point. Under 80% is **To reread** |
+| Order | Random, weighted from 6 (nothing right lately, or not tried) to 1 (five right of five); never the same point twice in a row. No schedule: 30 points don't need one |
+
+## 37. Open questions
 
 None blocking. Decisions are recorded in §1.1.

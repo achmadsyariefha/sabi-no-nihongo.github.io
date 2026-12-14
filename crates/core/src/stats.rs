@@ -111,7 +111,7 @@ impl LongStats {
         level_of: impl Fn(&DailyEntry) -> Option<u8>,
     ) -> Self {
         let kanji = kanji_answers(history);
-        let words: Vec<&ReviewEvent> = history.iter().filter(|e| !e.is_kanji()).collect();
+        let words: Vec<&ReviewEvent> = history.iter().filter(|e| e.is_word()).collect();
         let history = words.as_slice();
         // Words per month.
         let mut per_month: BTreeMap<(i32, u8), usize> = BTreeMap::new();

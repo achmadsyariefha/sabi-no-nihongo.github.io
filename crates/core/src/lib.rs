@@ -14,6 +14,7 @@ pub mod examples;
 pub mod jlpt;
 pub mod export;
 pub mod grammar;
+pub mod grammar_quiz;
 pub mod history;
 pub mod import;
 pub mod kanji;

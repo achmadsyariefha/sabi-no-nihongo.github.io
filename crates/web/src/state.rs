@@ -320,9 +320,18 @@ impl AppState {
     /// Counts a kanji quiz answer in today's review log and the history
     /// (Phase 24), where it syncs and is backed up like a word answer.
     pub fn record_kanji_answer(self, kanji: char, correct: bool) {
+        self.record_quiz_answer(history::kanji_event_id(kanji), correct);
+    }
+
+    /// The same for a grammar quiz answer (Phase 29).
+    pub fn record_grammar_answer(self, point: &str, correct: bool) {
+        self.record_quiz_answer(history::grammar_event_id(point), correct);
+    }
+
+    fn record_quiz_answer(self, id: String, correct: bool) {
         let day = self.today.get_untracked();
         self.review_log.update(|log| activity::record_review(log, day));
-        let event = ReviewEvent { at: clock::now_ms(), id: history::kanji_event_id(kanji), correct, mode: QuizMode::Choice };
+        let event = ReviewEvent { at: clock::now_ms(), id, correct, mode: QuizMode::Choice };
         self.history.update(|h| history::record(h, event));
     }
 

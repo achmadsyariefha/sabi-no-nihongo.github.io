@@ -40,7 +40,24 @@ pub fn kanji_event_id(c: char) -> String {
     format!("{KANJI_PREFIX}{c}")
 }
 
+/// The history id for a grammar quiz answer about a point (Phase 29). Kept
+/// with the other answers for the same reasons as [`KANJI_PREFIX`].
+pub fn grammar_event_id(point: &str) -> String {
+    format!("{}{point}", crate::grammar::PREFIX)
+}
+
 impl ReviewEvent {
+    /// Whether this is an answer about a saved word, not a quiz on kanji or
+    /// grammar.
+    pub fn is_word(&self) -> bool {
+        !self.is_kanji() && !crate::grammar::is_grammar_tag(&self.id)
+    }
+
+    /// The grammar point this answer was about, if this version knows it.
+    pub fn grammar(&self) -> Option<&'static crate::grammar::Point> {
+        crate::grammar::point(self.id.strip_prefix(crate::grammar::PREFIX)?)
+    }
+
     /// The kanji this answer was about, if it is a kanji quiz answer.
     pub fn kanji(&self) -> Option<char> {
         let rest = self.id.strip_prefix(KANJI_PREFIX)?;
@@ -119,7 +136,7 @@ pub struct ReviewStats {
     pub learning: usize,
     pub mature: usize,
     /// Kanji quiz answers in the last 30 days and the share right (Phase 24).
-    /// The figures above are words only; the streak counts both.
+    /// The figures above are words only; the streak counts every answer.
     pub kanji_reviewed_30: u32,
     pub kanji_accuracy_30: Option<u32>,
     /// Kanji missed in the last 30 days, most misses first (at most 5);
@@ -186,7 +203,7 @@ impl ReviewStats {
                 }
                 continue;
             }
-            if e.is_kanji() {
+            if !e.is_word() {
                 continue;
             }
             let stat = by_day.entry(day).or_insert(DayStat::empty(day));
@@ -308,9 +325,10 @@ mod tests {
             k(9, '校', true),
             k(10, '校', false),
             k(10, '食', true),
+            ReviewEvent { at: 11 * DAY, id: grammar_event_id("wa"), correct: false, mode: QuizMode::Choice },
         ];
         let entries = vec![entry("a")];
-        let s = ReviewStats::compute(&history, &DayCounts::new(), &entries, &Schedule::new(), d("2026-12-11"), 14, day_of);
+        let s = ReviewStats::compute(&history, &DayCounts::new(), &entries, &Schedule::new(), d("2026-12-12"), 14, day_of);
         assert_eq!(s.reviewed_30, 2, "words only");
         assert_eq!(s.accuracy_30, Some(50));
         assert_eq!(s.days.iter().map(|d| d.reviewed).sum::<u32>(), 2);
@@ -319,7 +337,7 @@ mod tests {
         assert_eq!(s.kanji_accuracy_30, Some(40));
         let missed: Vec<(&str, u32, u32)> = s.kanji_missed.iter().map(|m| (m.id.as_str(), m.wrong, m.total)).collect();
         assert_eq!(missed, [("学", 2, 2), ("校", 1, 2)]);
-        assert_eq!(s.streak, 3, "kanji days count toward the streak");
+        assert_eq!(s.streak, 4, "kanji and grammar days count toward the streak");
     }
 
     #[test]

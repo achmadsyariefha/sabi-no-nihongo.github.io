@@ -1,0 +1,141 @@
+//! The grammar quiz (Phase 29): fill the gap in an example sentence, then
+//! see the note behind it.
+
+use std::collections::BTreeMap;
+
+use leptos::prelude::*;
+use sabi_core::grammar_quiz::{self, Question, Score};
+
+use crate::components::icon::{Icon, IconName};
+use crate::services::speech;
+use crate::state::use_app_state;
+
+const OPTION: &str = "w-full px-4 py-3 rounded-xl border text-center font-jp text-base font-medium transition-colors";
+
+/// A number in `0..n`.
+fn random_below(n: usize) -> usize {
+    (js_sys::Math::random() * n as f64) as usize % n
+}
+
+/// Asks one gap at a time, weaker points more often. Answers count toward
+/// each point's score, today's reviews and the streak.
+#[component]
+pub fn GrammarQuiz(scores: Memo<BTreeMap<&'static str, Score>>) -> impl IntoView {
+    let state = use_app_state();
+    let question = RwSignal::new(None::<Question>);
+    let picked = RwSignal::new(None::<usize>);
+    let score = RwSignal::new((0u32, 0u32));
+    let no_speech = !speech::is_supported();
+
+    let next = move || {
+        let last = question.with_untracked(|q| q.as_ref().map(|q| q.point.id));
+        picked.set(None);
+        question.set(scores.with_untracked(|s| grammar_quiz::question(s, last, random_below)));
+    };
+    next();
+    let pick = move |i: usize| {
+        if picked.get_untracked().is_some() {
+            return;
+        }
+        let Some((point, answer)) = question.with_untracked(|q| q.as_ref().map(|q| (q.point.id, q.answer))) else { return };
+        picked.set(Some(i));
+        let right = i == answer;
+        score.update(|(r, n)| {
+            *n += 1;
+            *r += u32::from(right);
+        });
+        state.record_grammar_answer(point, right);
+    };
+
+    view! {
+        <section class="rounded-2xl border-2 border-zinc-200/90 dark:border-dim-800 bg-white dark:bg-dim-900 p-5 sm:p-6 space-y-4" aria-label="Grammar quiz">
+            <div class="flex items-center justify-between text-xs text-zinc-400">
+                <span class="font-semibold uppercase tracking-wider">"Fill the gap"</span>
+                <span>{move || { let (r, n) = score.get(); format!("{r} of {n} right") }}</span>
+            </div>
+            {move || {
+                question
+                    .get()
+                    .map(|q| {
+                        let Question { point, example, before, after, options, answer } = q;
+                        let ex = &point.examples[example];
+                        let right = options[answer];
+                        let gap = move || if picked.get().is_some() { right } else { "＿＿" };
+                        view! {
+                            <div class="text-center space-y-1">
+                                <p class="font-jp text-2xl text-zinc-900 dark:text-white" lang="ja">
+                                    {before}
+                                    <span class="px-1 font-bold text-sakura-600 dark:text-sakura-400">{gap}</span>
+                                    {after}
+                                </p>
+                                <p class="text-sm italic text-zinc-600 dark:text-dim-300">{ex.english}</p>
+                            </div>
+                            <ol class="max-w-md mx-auto grid grid-cols-2 gap-2" aria-label="What fits the gap?">
+                                {options
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, text)| {
+                                        let class = move || {
+                                            let look = match picked.get() {
+                                                None => "border-zinc-200 dark:border-dim-700 text-zinc-800 dark:text-dim-100 hover:bg-zinc-50 dark:hover:bg-dim-800",
+                                                Some(_) if i == answer => "border-matcha-400 bg-matcha-50 dark:bg-matcha-900/40 text-matcha-800 dark:text-matcha-200",
+                                                Some(p) if p == i => "border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
+                                                _ => "border-zinc-200 dark:border-dim-800 text-zinc-400 dark:text-dim-500",
+                                            };
+                                            format!("{OPTION} {look}")
+                                        };
+                                        view! {
+                                            <li>
+                                                <button
+                                                    type="button"
+                                                    lang="ja"
+                                                    class=class
+                                                    disabled=move || picked.get().is_some()
+                                                    on:click=move |_| pick(i)
+                                                >
+                                                    {text}
+                                                </button>
+                                            </li>
+                                        }
+                                    })
+                                    .collect_view()}
+                            </ol>
+                            <div aria-live="polite">
+                                <Show when=move || picked.get().is_some()>
+                                    <div class="space-y-3">
+                                        <div class="rounded-xl bg-paper dark:bg-dim-800/60 px-4 py-3 space-y-1">
+                                            <p class="text-sm font-semibold text-zinc-900 dark:text-white">
+                                                {move || if picked.get() == Some(answer) { "Right. " } else { "Not quite. " }}
+                                                <span class="font-jp">{point.title}</span>
+                                                {format!(": {}", point.meaning)}
+                                            </p>
+                                            <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{ex.reading}</p>
+                                            <p class="text-sm text-zinc-700 dark:text-dim-200">{point.explanation}</p>
+                                        </div>
+                                        <div class="flex justify-center gap-2">
+                                            <button
+                                                type="button"
+                                                class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold"
+                                                on:click=move |_| next()
+                                            >
+                                                "Next"
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
+                                                aria-label="Listen to the sentence"
+                                                disabled=no_speech
+                                                on:click=move |_| speech::speak(ex.japanese, || ())
+                                            >
+                                                <Icon name=IconName::Volume />
+                                            </button>
+                                        </div>
+                                    </div>
+                                </Show>
+                            </div>
+                        }
+                    })
+            }}
+        </section>
+    }
+}
