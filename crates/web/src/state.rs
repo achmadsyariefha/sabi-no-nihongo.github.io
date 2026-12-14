@@ -12,7 +12,7 @@ use sabi_core::quiz::QuizMode;
 use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
-use sabi_core::settings::{Settings, SpeechRate, StudyTab, Theme};
+use sabi_core::settings::{Settings, SpeechRate, StudyGoal, StudyTab, Theme};
 use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, grammar, lists, tags};
 
 use crate::services::{clock, ids, speech, storage, theme};
@@ -55,6 +55,8 @@ pub struct AppState {
     pub kanji_srs: RwSignal<Schedule>,
     /// Words due by the end of today.
     pub due_count: Memo<usize>,
+    /// Answers given today, in reviews and every quiz.
+    pub answers_today: Memo<u32>,
     /// Bumped to fire confetti.
     pub celebrate: RwSignal<u32>,
     /// Optional sync with a server (see `crate::sync`).
@@ -124,6 +126,12 @@ impl AppState {
             entries.with(|list| srs_signal.with(|s| srs::due_count(list, s, cutoff)))
         });
 
+        let answers_today = Memo::new(move |_| {
+            let day = today.get();
+            let (start, end) = (clock::start_of_day_ms(day), clock::start_of_day_ms(day.next()));
+            review_log.with(|log| history.with(|h| history::answers_on(log, h, day, start, end)))
+        });
+
         set_interval(
             move || {
                 let now = clock::today();
@@ -140,6 +148,7 @@ impl AppState {
             srs: srs_signal,
             kanji_srs,
             due_count,
+            answers_today,
             celebrate: RwSignal::new(0),
             sync: SyncSignals::load(),
             jlpt: RwSignal::new(None),
@@ -206,6 +215,14 @@ impl AppState {
 
     pub fn set_grammar_level(self, level: Option<u8>) {
         self.settings.update(|s| s.grammar_level = level);
+    }
+
+    pub fn study_goal(self) -> StudyGoal {
+        self.settings.with(|s| s.study_goal)
+    }
+
+    pub fn set_study_goal(self, goal: StudyGoal) {
+        self.settings.update(|s| s.study_goal = goal);
     }
 
     pub fn set_reminder(self, reminder: sabi_core::reminder::ReminderSettings) {
@@ -324,11 +341,21 @@ impl AppState {
 
     /// Counts an answer in today's review log and the history.
     fn record_answer(self, id: &str, correct: bool) {
+        let mode = self.review.with_untracked(|r| r.mode);
+        self.record(id.to_owned(), correct, mode);
+    }
+
+    /// Celebrates when the answer meets the study goal.
+    fn record(self, id: String, correct: bool, mode: QuizMode) {
+        let goal = self.settings.with_untracked(|s| s.study_goal);
+        let met = goal.is_met(self.answers_today.get_untracked());
         let day = self.today.get_untracked();
         self.review_log.update(|log| activity::record_review(log, day));
-        let mode = self.review.with_untracked(|r| r.mode);
-        let event = ReviewEvent { at: clock::now_ms(), id: id.to_owned(), correct, mode };
+        let event = ReviewEvent { at: clock::now_ms(), id, correct, mode };
         self.history.update(|h| history::record(h, event));
+        if !met && goal.is_met(self.answers_today.get_untracked()) {
+            self.fire_confetti();
+        }
     }
 
     /// Counts a kanji quiz answer in today's review log and the history
@@ -354,10 +381,7 @@ impl AppState {
     }
 
     fn record_quiz_answer(self, id: String, correct: bool) {
-        let day = self.today.get_untracked();
-        self.review_log.update(|log| activity::record_review(log, day));
-        let event = ReviewEvent { at: clock::now_ms(), id, correct, mode: QuizMode::Choice };
-        self.history.update(|h| history::record(h, event));
+        self.record(id, correct, QuizMode::Choice);
     }
 
     /// Fires confetti (unless the user prefers reduced motion).

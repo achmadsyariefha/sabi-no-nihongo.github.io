@@ -377,6 +377,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **31 — More grammar points** | 30 more points at about N4, and a level choice for the list and quiz (see §38) |
 | **32 — Forms progress** | Word form quiz answers are kept: a score per form, weak forms asked more often, and shown in the Overview and Your progress (see §39) |
 | **33 — Listening** | Type the word you heard, or pick what a sentence you heard means, with scores in the Overview and Your progress (see §40) |
+| **34 — Daily study goal** | Answers per day over reviews and quizzes against a goal, on Today, the Overview and in the reminder (see §41) |
 
 ---
 
@@ -728,6 +729,15 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Voice | The browser's, as in §23, with **Play slowly** at 0.6 of the chosen speed. A note says so when the device has no Japanese voice. Nothing plays before a tap, as browsers block it |
 | Older versions | Count these answers in their word accuracy, as with §39 |
 
-## 41. Open questions
+## 41. Daily study goal (Phase 34)
+
+| Concern | Choice |
+|---|---|
+| Goal | `Settings::study_goal`, answers per day: none (default), 10, 20, 30, 50 or 100. Off at first, so the daily reminder doesn't start asking for more on its own. Per device, like the word goal |
+| Counting | Every answer, right or wrong: `history::answers_on`, the same figure as today in the review heatmap, so synced answers count. The streak of words logged is separate, as before |
+| Where | `StudyGoalCard` on Today and the Study overview; confetti when an answer meets the goal. On phones, Streak and Collection now share a row to make room |
+| Reminder | Adds "answer N more questions", less the cards due, since reviewing them counts too |
+
+## 42. Open questions
 
 None blocking. Decisions are recorded in §1.1.

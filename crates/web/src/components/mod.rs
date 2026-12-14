@@ -22,6 +22,7 @@ pub mod navbar;
 pub mod quiz_card;
 pub mod review_stats;
 pub mod stat_cards;
+pub mod study_goal;
 pub mod study_overview;
 pub mod sync_panel;
 pub mod tag_picker;

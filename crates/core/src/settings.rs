@@ -61,6 +61,29 @@ pub enum StudyTab {
     Listening,
 }
 
+/// Answers to give each day, over reviews and every quiz (Phase 34); 0 for
+/// no goal, the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct StudyGoal(pub u32);
+
+impl StudyGoal {
+    /// The goals to choose from.
+    pub const ALL: [StudyGoal; 6] = [StudyGoal(0), StudyGoal(10), StudyGoal(20), StudyGoal(30), StudyGoal(50), StudyGoal(100)];
+
+    pub fn count(self) -> Option<u32> {
+        (self.0 > 0).then_some(self.0)
+    }
+
+    pub fn is_met(self, answers: u32) -> bool {
+        self.count().is_some_and(|n| answers >= n)
+    }
+
+    pub fn label(self) -> String {
+        self.count().map_or_else(|| "No goal".to_owned(), |n| format!("{n} / day"))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -82,6 +105,7 @@ pub struct Settings {
     pub study_tab: StudyTab,
     /// Grammar points to list and quiz (Phase 31); `None` for every level.
     pub grammar_level: Option<u8>,
+    pub study_goal: StudyGoal,
 }
 
 impl Theme {
@@ -110,6 +134,16 @@ mod tests {
         // Settings from before Phase 16 read at the learning speed, no auto-play.
         assert_eq!((old.voice, old.speech_rate, old.auto_play), (None, SpeechRate::Learning, false));
         assert_eq!(old.study_tab, StudyTab::Overview);
+        assert_eq!(old.study_goal.count(), None);
+    }
+
+    #[test]
+    fn study_goals() {
+        let s: Settings = serde_json::from_str(r#"{"studyGoal":20}"#).unwrap();
+        assert!(!s.study_goal.is_met(19));
+        assert!(s.study_goal.is_met(20));
+        assert_eq!(s.study_goal.label(), "20 / day");
+        assert!(!StudyGoal(0).is_met(50), "no goal to meet");
     }
 
     #[test]
@@ -117,7 +151,7 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null,"studyGoal":0}"#
         );
     }
 
