@@ -4,6 +4,7 @@ use leptos::prelude::*;
 use sabi_core::{grammar, lists};
 use sabi_core::DailyEntry;
 
+use crate::components::furigana::{Ruby, RubySentence, reading_beside, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::components::jlpt_badge::JlptBadge;
 use crate::services::speech;
@@ -126,15 +127,19 @@ pub fn EntryCard(
     });
 
     let date = entry.date.format_ja();
+    let reading = {
+        let (japanese, reading) = (entry.japanese.clone(), entry.reading.clone());
+        move || reading_beside(&japanese, &reading)
+    };
 
     if compact {
         return view! {
             <article class="flex flex-col gap-3 rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900 p-5">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                        <p class="font-jp-serif text-2xl font-bold text-zinc-900 dark:text-white break-words">{entry.japanese.clone()}</p>
+                        <p class="font-jp-serif text-2xl font-bold text-zinc-900 dark:text-white break-words"><Ruby text=entry.japanese.clone() reading=entry.reading.clone() /></p>
                         <p class="flex flex-wrap items-center gap-x-2 font-jp text-sm text-sakura-600 dark:text-sakura-400">
-                            {entry.reading.clone()}
+                            {reading}
                             <JlptBadge level />
                         </p>
                     </div>
@@ -160,11 +165,21 @@ pub fn EntryCard(
         }
     });
     let example = entry.example_sentence.clone().map(|ex| {
+        let reading = ex.reading.unwrap_or_default();
+        let beside = {
+            let (japanese, reading) = (ex.japanese.clone(), reading.clone());
+            move || {
+                sentence_reading_beside(&japanese, &reading)
+                    .map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400">{r}</p> })
+            }
+        };
         view! {
             <div class="rounded-xl border border-indigoPaper-100 dark:border-dim-800 bg-indigoPaper-50/60 dark:bg-dim-800/40 px-4 py-3">
                 <p class="text-[11px] font-semibold uppercase tracking-wider text-indigoPaper-600 dark:text-indigoPaper-300">"Example"</p>
-                <p class="mt-1 font-jp text-base text-zinc-900 dark:text-white">{ex.japanese}</p>
-                {ex.reading.map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400">{r}</p> })}
+                <p class="mt-1 font-jp text-base text-zinc-900 dark:text-white">
+                    <RubySentence text=ex.japanese reading entry=Some(entry.clone()) />
+                </p>
+                {beside}
                 {(!ex.translation.is_empty()).then(|| view! { <p class="mt-1 text-sm italic text-zinc-600 dark:text-dim-300">{ex.translation}</p> })}
             </div>
         }
@@ -178,10 +193,10 @@ pub fn EntryCard(
             </div>
             <div class="text-center py-2 sm:py-4">
                 <p class="font-jp-serif text-5xl sm:text-6xl font-bold text-zinc-900 dark:text-white break-words leading-tight">
-                    {entry.japanese.clone()}
+                    <Ruby text=entry.japanese.clone() reading=entry.reading.clone() />
                 </p>
                 <p class="mt-3 flex flex-wrap items-center justify-center gap-x-2 font-jp text-lg text-sakura-600 dark:text-sakura-400">
-                    {entry.reading.clone()}
+                    {reading}
                     <JlptBadge level />
                 </p>
                 {entry.romaji.clone().map(|r| view! { <p class="text-sm text-zinc-400 dark:text-dim-500">{r}</p> })}

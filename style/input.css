@@ -14,6 +14,14 @@
   .font-jp-serif {
     font-family: 'Noto Serif JP', 'Hiragino Mincho ProN', 'Yu Mincho', serif;
   }
+
+  /* Furigana: readable in small text, and left out when copying a word. */
+  rt {
+    font-size: max(0.4em, 10px);
+    font-weight: 500;
+    opacity: 0.8;
+    user-select: none;
+  }
 }
 
 /* Custom subtle scrollbars */

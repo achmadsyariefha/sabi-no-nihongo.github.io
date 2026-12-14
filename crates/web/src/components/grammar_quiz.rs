@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use leptos::prelude::*;
 use sabi_core::grammar_quiz::{self, Question, Score};
 
+use crate::components::furigana::{RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::services::random::random_below;
 use crate::services::speech;
@@ -109,7 +110,15 @@ pub fn GrammarQuiz(scores: Memo<BTreeMap<&'static str, Score>>) -> impl IntoView
                                                 <span class="font-jp">{point.title}</span>
                                                 {format!(": {}", point.meaning)}
                                             </p>
-                                            <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{ex.reading}</p>
+                                            {move || match sentence_reading_beside(ex.japanese, ex.reading) {
+                                                Some(r) => view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> }.into_any(),
+                                                None => view! {
+                                                    <p class="font-jp text-base text-zinc-900 dark:text-white" lang="ja">
+                                                        <RubySentence text=ex.japanese reading=ex.reading />
+                                                    </p>
+                                                }
+                                                .into_any(),
+                                            }}
                                             <p class="text-sm text-zinc-700 dark:text-dim-200">{point.explanation}</p>
                                         </div>
                                         <div class="flex justify-center gap-2">

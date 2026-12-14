@@ -10,6 +10,7 @@ pub mod entry_form;
 pub mod footer;
 pub mod heatmap;
 pub mod forms_study;
+pub mod furigana;
 pub mod grammar_quiz;
 pub mod grammar_study;
 pub mod icon;

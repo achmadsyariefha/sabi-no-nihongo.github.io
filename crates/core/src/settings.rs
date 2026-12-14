@@ -107,6 +107,8 @@ pub struct Settings {
     /// Grammar points to list and quiz (Phase 31); `None` for every level.
     pub grammar_level: Option<u8>,
     pub study_goal: StudyGoal,
+    /// Furigana is shown unless turned off (Phase 36).
+    pub hide_furigana: bool,
 }
 
 impl Theme {
@@ -136,6 +138,7 @@ mod tests {
         assert_eq!((old.voice, old.speech_rate, old.auto_play), (None, SpeechRate::Learning, false));
         assert_eq!(old.study_tab, StudyTab::Overview);
         assert_eq!(old.study_goal.count(), None);
+        assert!(!old.hide_furigana);
     }
 
     #[test]
@@ -152,7 +155,7 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null,"studyGoal":0}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null,"studyGoal":0,"hideFurigana":false}"#
         );
     }
 

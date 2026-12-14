@@ -12,6 +12,7 @@ use sabi_core::vault::{VaultFilter, tag_counts};
 
 use crate::components::empty_state::EmptyState;
 use crate::components::entry_card::EntryCard;
+use crate::components::furigana::{FuriganaToggle};
 use crate::components::icon::{Icon, IconName};
 use crate::components::list_picker::ListNameInput;
 use crate::services::base::app_href;
@@ -196,15 +197,18 @@ pub fn VaultPage() -> impl IntoView {
                             on:input=move |ev| filter.update(|f| f.query = event_target_value(&ev))
                         />
                     </label>
-                    <button
-                        type="button"
-                        class=move || format!("{} inline-flex items-center justify-center gap-1.5 py-2.5 text-sm", chip(filter.with(|f| f.favorites_only)))
-                        aria-pressed=move || filter.with(|f| f.favorites_only).to_string()
-                        on:click=move |_| filter.update(|f| f.favorites_only = !f.favorites_only)
-                    >
-                        <Icon name=IconName::Star class="w-4 h-4 fill-current text-amber-400" />
-                        "Favorites"
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <button
+                            type="button"
+                            class=move || format!("{} flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 text-sm", chip(filter.with(|f| f.favorites_only)))
+                            aria-pressed=move || filter.with(|f| f.favorites_only).to_string()
+                            on:click=move |_| filter.update(|f| f.favorites_only = !f.favorites_only)
+                        >
+                            <Icon name=IconName::Star class="w-4 h-4 fill-current text-amber-400" />
+                            "Favorites"
+                        </button>
+                        <FuriganaToggle />
+                    </div>
                 </div>
 
                 <div class="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">

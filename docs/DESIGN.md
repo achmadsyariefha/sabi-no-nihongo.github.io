@@ -379,6 +379,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **33 — Listening** | Type the word you heard, or pick what a sentence you heard means, with scores in the Overview and Your progress (see §40) |
 | **34 — Daily study goal** | Answers per day over reviews and quizzes against a goal, on Today, the Overview and in the reminder (see §41) |
 | **35 — Numbers & counters** | Readings of numbers, dates, times and 19 counters, with a typed quiz that asks weak ones more often (see §42) |
+| **36 — Furigana** | Readings above the kanji in words, examples, grammar and proverbs, with a button to turn it off (see §43) |
 
 ---
 
@@ -751,6 +752,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Voice | Reads the usual reading in katakana, not the kanji, which voices can misread |
 | Older versions | Count these answers in their word accuracy, as with §39 |
 
-## 43. Open questions
+## 43. Furigana (Phase 36)
+
+| Concern | Choice |
+|---|---|
+| Placing | `core::furigana::align` matches the kana in the text against the reading; what is left between them belongs to the kanji. Neighbouring kanji share one reading (日本語, にほんご) |
+| Doubt | A reading that doesn't fit, or fits in more than one way (好き嫌い), gets no furigana and is shown beside the text as before: no reading is better than a wrong one. Spaces between words in a reading help to decide. Of the 17,007 dictionary words with kanji, 6 can't be placed |
+| Sentences without a reading | Tatoeba sentences have none. Only the saved word is marked, as saved or in a form that keeps some of its kana (食べました). Never from the kanji alone, which may be read another way (来る, 来ます), and not for a word with several readings |
+| Quizzes | Shown before answering only where the reading was already shown (flashcards, Pick meaning) |
+| Setting | `Settings::hide_furigana`, on by default and per device. Off brings back the reading beside the text |
+| Markup | `<ruby>` with `<rp>`, left out when text is selected |
+
+## 44. Open questions
 
 None blocking. Decisions are recorded in §1.1.

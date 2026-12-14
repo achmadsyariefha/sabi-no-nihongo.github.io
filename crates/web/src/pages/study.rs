@@ -11,6 +11,7 @@ use sabi_core::{jlpt, lists};
 
 use crate::components::forms_study::FormsStudy;
 use crate::components::grammar_study::GrammarStudy;
+use crate::components::furigana::{Ruby, reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::components::kanji_study::KanjiStudy;
 use crate::components::list_picker::ListNameInput;
@@ -227,9 +228,11 @@ fn JlptWords() -> impl IntoView {
                             <li class="px-4 py-3 flex items-center gap-3">
                                 <div class="min-w-0 flex-1">
                                     <p class="flex flex-wrap items-baseline gap-x-2">
-                                        <span class="font-jp text-lg text-zinc-900 dark:text-white">{row.with_value(|r| r.head.clone())}</span>
+                                        <span class="font-jp text-lg text-zinc-900 dark:text-white">
+                                            {row.with_value(|r| view! { <Ruby text=r.head.clone() reading=r.reading.clone() /> })}
+                                        </span>
                                         <span class="font-jp text-sm text-sakura-600 dark:text-sakura-400">
-                                            {row.with_value(|r| r.reading.clone())}
+                                            {move || row.with_value(|r| reading_beside(&r.head, &r.reading))}
                                         </span>
                                     </p>
                                     {match meaning {

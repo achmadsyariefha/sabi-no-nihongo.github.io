@@ -7,6 +7,7 @@ use sabi_core::listening::{self, Scores, Sentence};
 use sabi_core::{DailyEntry, grammar, jlpt};
 
 use crate::components::audio_settings::AudioSettings;
+use crate::components::furigana::{Ruby, RubySentence, reading_beside, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::services::random::random_below;
 use crate::services::speech;
@@ -252,8 +253,8 @@ fn WordQuiz(scores: Memo<Scores>, score: RwSignal<(u32, u32)>) -> impl IntoView 
                     Some(
                         view! {
                             <p class=look>
-                                {verdict} <span class="font-jp font-bold text-lg" lang="ja">{e.japanese}</span>
-                                <span class="font-jp ml-2 text-xs" lang="ja">{e.reading}</span>
+                                {verdict} <span class="font-jp font-bold text-lg" lang="ja"><Ruby text=e.japanese.clone() reading=e.reading.clone() /></span>
+                                <span class="font-jp ml-2 text-xs" lang="ja">{reading_beside(&e.japanese, &e.reading)}</span>
                             </p>
                             <p class="text-zinc-600 dark:text-dim-300">{e.translation}</p>
                         }
@@ -340,8 +341,11 @@ fn SentenceQuiz(scores: Memo<Scores>, score: RwSignal<(u32, u32)>) -> impl IntoV
                         <div aria-live="polite">
                             <Show when=move || picked.get().is_some()>
                                 <div class="text-center space-y-1">
-                                    <p class="font-jp text-lg font-bold text-zinc-900 dark:text-white" lang="ja">{example.japanese}</p>
-                                    <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{example.reading}</p>
+                                    <p class="font-jp text-lg font-bold text-zinc-900 dark:text-white" lang="ja"><RubySentence text=example.japanese reading=example.reading /></p>
+                                    {move || {
+                                        sentence_reading_beside(example.japanese, example.reading)
+                                            .map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })
+                                    }}
                                     <p class="text-xs text-zinc-500 dark:text-dim-400">
                                         "Uses " <span class="font-jp font-semibold">{point.title}</span> {format!(": {}", point.meaning)}
                                     </p>
