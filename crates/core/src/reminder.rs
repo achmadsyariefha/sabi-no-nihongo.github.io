@@ -3,7 +3,7 @@
 //! The app checks about once a minute while it's open. A reminder shows at
 //! most once a day, at or after the chosen time; if the app wasn't open
 //! then, it shows when the app is next opened that day. Nothing shows when
-//! there's nothing to do (today's goal met, no cards due).
+//! there's nothing to do (today's goals met, no cards due).
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +53,9 @@ pub struct Todo {
     pub words_left: usize,
     /// Cards due for review today.
     pub due: usize,
+    /// Answers still to give to meet the study goal (Phase 34; 0 when met or
+    /// no goal).
+    pub answers_left: usize,
 }
 
 /// A notification's text.
@@ -72,13 +75,23 @@ pub fn message(todo: Todo) -> Option<Message> {
         if todo.words_left == 1 { "log today's word".to_owned() } else { format!("log {} words", todo.words_left) }
     });
     let cards = (todo.due > 0).then(|| format!("review {}", plural(todo.due, "due card", "due cards")));
-    let (title, body) = match (words, cards) {
-        (None, None) => return None,
-        (Some(w), None) => ("Time for today's word", format!("Open Sabi no Nihongo to {w}.")),
-        (None, Some(c)) => ("Time to review", format!("Open Sabi no Nihongo to {c}.")),
-        (Some(w), Some(c)) => ("Time for Japanese", format!("Open Sabi no Nihongo to {w} and {c}.")),
+    // Reviewing the due cards counts toward the goal too.
+    let more = todo.answers_left.saturating_sub(todo.due);
+    let answers = (more > 0).then(|| format!("answer {}", plural(more, "more question", "more questions")));
+    let title = match (&words, &cards, &answers) {
+        (None, None, None) => return None,
+        (Some(_), None, None) => "Time for today's word",
+        (None, Some(_), None) => "Time to review",
+        (None, _, Some(_)) => "Time to study",
+        _ => "Time for Japanese",
     };
-    Some(Message { title: title.to_owned(), body })
+    let parts: Vec<String> = [words, cards, answers].into_iter().flatten().collect();
+    let list = match parts.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => return None,
+    };
+    Some(Message { title: title.to_owned(), body: format!("Open Sabi no Nihongo to {list}.") })
 }
 
 #[cfg(test)]
@@ -113,14 +126,20 @@ mod tests {
 
     #[test]
     fn says_what_is_left() {
-        assert_eq!(message(Todo { words_left: 0, due: 0 }), None);
-        let m = message(Todo { words_left: 1, due: 0 }).unwrap();
+        assert_eq!(message(Todo { words_left: 0, due: 0, answers_left: 0 }), None);
+        let m = message(Todo { words_left: 1, due: 0, answers_left: 0 }).unwrap();
         assert_eq!((m.title.as_str(), m.body.as_str()), ("Time for today's word", "Open Sabi no Nihongo to log today's word."));
-        assert_eq!(message(Todo { words_left: 0, due: 1 }).unwrap().body, "Open Sabi no Nihongo to review 1 due card.");
+        assert_eq!(message(Todo { words_left: 0, due: 1, answers_left: 0 }).unwrap().body, "Open Sabi no Nihongo to review 1 due card.");
         assert_eq!(
-            message(Todo { words_left: 3, due: 5 }).unwrap().body,
+            message(Todo { words_left: 3, due: 5, answers_left: 0 }).unwrap().body,
             "Open Sabi no Nihongo to log 3 words and review 5 due cards."
         );
+        let say = |words_left, due, answers_left| message(Todo { words_left, due, answers_left }).map(|m| (m.title, m.body));
+        let told = |title: &str, rest: &str| Some((title.to_owned(), format!("Open Sabi no Nihongo to {rest}.")));
+        assert_eq!(say(0, 0, 8), told("Time to study", "answer 8 more questions"));
+        assert_eq!(say(0, 5, 6), told("Time to study", "review 5 due cards and answer 1 more question"));
+        assert_eq!(say(0, 5, 5), told("Time to review", "review 5 due cards"), "the cards are enough");
+        assert_eq!(say(1, 2, 10), told("Time for Japanese", "log today's word, review 2 due cards and answer 8 more questions"));
     }
 
     #[test]

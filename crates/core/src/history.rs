@@ -127,6 +127,13 @@ pub fn review_days(log: &DayCounts, history: &[ReviewEvent], day_of: impl Fn(i64
     days
 }
 
+/// Answers on `day`, which runs from `start` up to `end` (timestamps):
+/// the same as that day in [`review_days`], without working out the rest.
+pub fn answers_on(log: &DayCounts, history: &[ReviewEvent], day: DateKey, start: i64, end: i64) -> u32 {
+    let answers = history.iter().filter(|e| (start..end).contains(&e.at)).count();
+    u32::try_from(answers).unwrap_or(u32::MAX).max(log.get(&day).copied().unwrap_or(0))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DayStat {
     pub day: DateKey,
@@ -471,6 +478,12 @@ mod tests {
         assert_eq!((s.streak, s.best_streak), (3, 3));
         let days = review_days(&log, &history, day_of);
         assert_eq!(days.values().copied().collect::<Vec<_>>(), [1, 1, 1], "the 10th: one answer, one log entry");
+        for (i, (day, n)) in days.iter().enumerate() {
+            let start = (7 + i as i64) * DAY;
+            assert_eq!(answers_on(&log, &history, *day, start, start + DAY), *n);
+        }
+        assert_eq!(answers_on(&log, &[], d("2026-12-10"), 9 * DAY, 10 * DAY), 1, "from the log alone");
+        assert_eq!(answers_on(&log, &history, d("2026-12-11"), 10 * DAY, 11 * DAY), 0);
     }
 
     #[test]

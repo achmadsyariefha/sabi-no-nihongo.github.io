@@ -15,12 +15,17 @@ use crate::state::AppState;
 /// The last day a reminder was shown (or skipped because there was nothing to do).
 const HANDLED_KEY: &str = "sabi.reminderShown.v1";
 
-/// What's left today: words to reach the goal, and due cards.
+/// What's left today: words and answers to reach the goals, and due cards.
 fn todo(state: AppState) -> Todo {
     let today = state.today.get_untracked();
     let logged = state.entries.with_untracked(|list| entries_on(list, today).len());
     let goal = state.daily_limit().count().unwrap_or(0);
-    Todo { words_left: goal.saturating_sub(logged), due: state.due_count.get_untracked() }
+    let study = state.settings.with_untracked(|s| s.study_goal.count()).unwrap_or(0);
+    Todo {
+        words_left: goal.saturating_sub(logged),
+        due: state.due_count.get_untracked(),
+        answers_left: study.saturating_sub(state.answers_today.get_untracked()) as usize,
+    }
 }
 
 /// Today's reminder text, or `None` when there's nothing to do.

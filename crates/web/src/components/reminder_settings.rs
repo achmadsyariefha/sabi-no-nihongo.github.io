@@ -37,7 +37,7 @@ pub fn ReminderSettingsPanel() -> impl IntoView {
     let test = move |_| {
         let m = reminders::current_message(state).unwrap_or(reminder::Message {
             title: "Nothing left today".into(),
-            body: "Today's goal is met and no cards are due. This is how reminders will look.".into(),
+            body: "Today's goals are met and no cards are due. This is how reminders will look.".into(),
         });
         spawn_local(async move {
             note.set(Some(match notify::show(&m.title, &m.body).await {
@@ -107,7 +107,7 @@ pub fn ReminderSettingsPanel() -> impl IntoView {
                         </Show>
                         {move || note.get().map(|n| view! { <p class="text-zinc-600 dark:text-dim-300" role="status">{n}</p> })}
                         <p class="text-zinc-500 dark:text-dim-400">
-                            "It reminds you only if today's word goal isn't met or cards are due. Reminders show while Sabi no Nihongo is open in a tab or installed as an app; if it's closed at that time, you're reminded when you next open it that day. This setting is kept on this device."
+                            "It reminds you only if today's word goal or study goal isn't met, or cards are due. Reminders show while Sabi no Nihongo is open in a tab or installed as an app; if it's closed at that time, you're reminded when you next open it that day. This setting is kept on this device."
                         </p>
                     }
                     .into_any()
