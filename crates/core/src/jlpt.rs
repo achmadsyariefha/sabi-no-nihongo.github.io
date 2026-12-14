@@ -324,6 +324,7 @@ mod tests {
         assert_eq!(found[1].map(|w| w.reading()), Some("なに"), "a kana-only dictionary word matches by reading");
         let draft = found[0].unwrap().to_draft();
         assert_eq!((draft.romaji.as_str(), draft.translation.as_str(), draft.is_favorite), ("au", "to meet", false));
+        assert!(draft.tags.is_empty(), "no Favorite tag on an unstarred word");
     }
 
     fn list() -> JlptList {

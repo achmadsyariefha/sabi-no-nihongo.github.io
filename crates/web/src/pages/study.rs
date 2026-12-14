@@ -6,10 +6,11 @@ use std::collections::BTreeSet;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::dict::{Word, search_key};
-use sabi_core::jlpt;
+use sabi_core::{jlpt, lists};
 
 use crate::components::icon::{Icon, IconName};
 use crate::components::kanji_study::KanjiStudy;
+use crate::components::list_picker::ListNameInput;
 use crate::services::dictionary;
 use crate::state::use_app_state;
 
@@ -58,6 +59,9 @@ fn JlptWords() -> impl IntoView {
     let dict = RwSignal::new(if dictionary::loaded().is_some() { Dict::Ready } else { Dict::Loading });
     // Words added on this page, to say so on the row.
     let added = RwSignal::new(BTreeSet::<usize>::new());
+
+    // Added words also go into this list, if one is named (Phase 26).
+    let into_list = RwSignal::new(String::new());
 
     if dict.get_untracked() == Dict::Loading {
         spawn_local(async move {
@@ -146,7 +150,9 @@ fn JlptWords() -> impl IntoView {
 
     let add = move |row: &Row| {
         let Some(word) = &row.word else { return };
-        if state.save_draft(&word.to_draft(), None).is_ok() {
+        let mut draft = word.to_draft();
+        into_list.with_untracked(|name| lists::set(&mut draft.tags, name, true));
+        if state.save_draft(&draft, None).is_ok() {
             added.update(|a| {
                 a.insert(row.id);
             });
@@ -320,6 +326,10 @@ fn JlptWords() -> impl IntoView {
                             })
                             .collect_view()}
                     </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-sm text-zinc-600 dark:text-dim-300">
+                    <span>"Put added words in a list"</span>
+                    <ListNameInput value=into_list id="study-lists" label="List for added words" placeholder="Optional, e.g. JLPT N5" />
                 </div>
                 {move || match dict.get() {
                     Dict::Loading => Some(view! { <p class="text-xs text-zinc-500">"Loading meanings from the dictionary…"</p> }.into_any()),
