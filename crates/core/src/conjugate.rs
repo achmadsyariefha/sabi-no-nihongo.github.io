@@ -5,11 +5,13 @@
 //! cover (愛する, 信ずる and other literary types) get none rather than
 //! wrong ones.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::dict::{Dictionary, Word};
+use crate::history::ReviewEvent;
 use crate::model::DailyEntry;
 use crate::romaji::to_hiragana;
+use crate::score::{self, Score};
 
 /// How a word conjugates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -80,7 +82,7 @@ impl Class {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Form {
     Polite,
     PoliteNegative,
@@ -143,6 +145,34 @@ impl Form {
             Form::Adverb => "Adverb",
             Form::BeforeNoun => "Before a noun",
         }
+    }
+
+    /// The name answers are kept under in the review history (Phase 32).
+    /// Saved, so never change one.
+    pub fn id(self) -> &'static str {
+        match self {
+            Form::Polite => "polite",
+            Form::PoliteNegative => "polite-negative",
+            Form::PolitePast => "polite-past",
+            Form::Negative => "negative",
+            Form::Past => "past",
+            Form::NegativePast => "negative-past",
+            Form::Te => "te",
+            Form::Want => "want",
+            Form::Potential => "potential",
+            Form::Passive => "passive",
+            Form::Causative => "causative",
+            Form::Volitional => "volitional",
+            Form::Ba => "ba",
+            Form::Tara => "tara",
+            Form::Command => "command",
+            Form::Adverb => "adverb",
+            Form::BeforeNoun => "before-noun",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Form> {
+        Form::ALL.into_iter().find(|f| f.id() == id)
     }
 
     /// Taught first; the quiz starts with these.
@@ -471,11 +501,19 @@ fn pick(jp: &str, readings: &[String], meaning: &str, found: &[&Word]) -> Option
     best.map(|(_, w, kana)| (w.pos.iter().find_map(|p| Class::of_pos(p)), kana))
 }
 
-/// A word (as its place in `words`) and the form to put it in. Not the word
-/// at `last` again unless it is the only one. `rand_below(n)` must return a
-/// number in `0..n`.
+/// The score of every form answered so far, across all words. `history` is
+/// oldest first.
+pub fn scores(history: &[ReviewEvent]) -> BTreeMap<Form, Score> {
+    score::scores(history, ReviewEvent::form)
+}
+
+/// A word (as its place in `words`) and the form to put it in. Any word is
+/// as likely as another, but not the one at `last` again unless it is the
+/// only one; of its forms, those not tried or missed lately come up more
+/// often. `rand_below(n)` must return a number in `0..n`.
 pub fn question(
     words: &[YourWord],
+    scores: &BTreeMap<Form, Score>,
     basic_only: bool,
     last: Option<usize>,
     mut rand_below: impl FnMut(usize) -> usize,
@@ -489,7 +527,11 @@ pub fn question(
     }
     let i = pool[rand_below(pool.len())];
     let forms: Vec<Form> = words[i].word.forms().into_iter().map(|f| f.form).filter(|f| !basic_only || f.is_basic()).collect();
-    (!forms.is_empty()).then(|| (i, forms[rand_below(forms.len())]))
+    if forms.is_empty() {
+        return None;
+    }
+    let weights: Vec<usize> = forms.iter().map(|f| scores.get(f).copied().unwrap_or_default().weight()).collect();
+    Some((i, forms[score::pick_weighted(&weights, rand_below(weights.iter().sum()))?]))
 }
 
 #[cfg(test)]
@@ -657,11 +699,31 @@ mod tests {
 
     #[test]
     fn asks_questions() {
+        let none = BTreeMap::new();
         let dict = shipped();
         let words = your_words(&[entry("a", "食べる", "たべる", "to eat"), entry("b", "高い", "たかい", "high")], &dict);
-        assert_eq!(question(&[], true, None, |_| 0), None);
-        assert_eq!(question(&words, true, Some(0), |_| 0), Some((1, Form::Polite)));
-        assert_eq!(question(&words[..1], true, Some(0), |n| n - 1), Some((0, Form::Te)));
-        assert_eq!(question(&words[..1], false, None, |n| n - 1), Some((0, Form::Command)));
+        assert_eq!(question(&[], &none, true, None, |_| 0), None);
+        assert_eq!(question(&words, &none, true, Some(0), |_| 0), Some((1, Form::Polite)));
+        assert_eq!(question(&words[..1], &none, true, Some(0), |n| n - 1), Some((0, Form::Te)));
+        assert_eq!(question(&words[..1], &none, false, None, |n| n - 1), Some((0, Form::Command)));
+
+        // Of five basic forms, one that always goes right comes up 1 in 25.
+        let known = BTreeMap::from([(Form::Polite, Score { right: 5, total: 5 })]);
+        let nth = |at: usize| {
+            question(&words[..1], &known, true, None, |n| if n == 1 { 0 } else { assert_eq!(n, 25); at }).unwrap().1
+        };
+        assert_eq!((nth(0), nth(1), nth(6), nth(7)), (Form::Polite, Form::Negative, Form::Negative, Form::Past));
+    }
+
+    #[test]
+    fn scores_each_form() {
+        for f in Form::ALL {
+            assert_eq!(Form::from_id(f.id()), Some(f));
+        }
+        assert_eq!(Form::ALL.iter().map(|f| f.id()).collect::<HashSet<_>>().len(), Form::ALL.len());
+        let ev = |id: &str, correct| ReviewEvent { at: 0, id: id.into(), correct, mode: Default::default() };
+        let te = crate::history::form_event_id(Form::Te);
+        let s = scores(&[ev(&te, false), ev(&te, true), ev("form:later", true), ev("word", true), ev("grammar:te-form", true)]);
+        assert_eq!(s, BTreeMap::from([(Form::Te, Score { right: 1, total: 2 })]));
     }
 }

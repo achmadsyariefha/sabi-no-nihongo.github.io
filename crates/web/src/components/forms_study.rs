@@ -1,10 +1,14 @@
 //! Forms of your verbs and adjectives on the Study page (Phase 28): a table
-//! for each word, and a quiz that asks for one form at a time.
+//! for each word, and a quiz that asks for one form at a time and keeps a
+//! score for each (Phase 32).
+
+use std::collections::BTreeMap;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::conjugate::{self, Form, YourWord};
 use sabi_core::dict::search_key;
+use sabi_core::score::Score;
 
 use crate::components::icon::{Icon, IconName};
 use crate::services::{dictionary, speech};
@@ -46,6 +50,7 @@ pub fn FormsStudy() -> impl IntoView {
         let Some(dict) = dictionary::loaded() else { return Vec::new() };
         state.entries.with(|e| conjugate::your_words(e, &dict))
     });
+    let scores = Memo::new(move |_| state.history.with(|h| conjugate::scores(h)));
     let quizzing = RwSignal::new(false);
 
     view! {
@@ -83,7 +88,10 @@ pub fn FormsStudy() -> impl IntoView {
                         </button>
                     </div>
                     <Show when=move || quizzing.get()>
-                        <FormsQuiz words />
+                        <FormsQuiz words scores />
+                    </Show>
+                    <Show when=move || !scores.with(BTreeMap::is_empty)>
+                        <FormScores scores />
                     </Show>
                     <WordList words />
                     <p class="text-[11px] text-zinc-400 dark:text-dim-500">
@@ -234,6 +242,38 @@ fn FormTable(word: StoredValue<conjugate::Inflector>) -> impl IntoView {
     }
 }
 
+/// How each form answered so far is going.
+#[component]
+fn FormScores(scores: Memo<BTreeMap<Form, Score>>) -> impl IntoView {
+    view! {
+        <section class="rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900 p-4" aria-labelledby="form-scores">
+            <h2 id="form-scores" class="text-xs font-semibold uppercase tracking-wider text-zinc-400 dark:text-dim-500">
+                "Your forms"
+            </h2>
+            <ul class="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-1">
+                {move || {
+                    scores
+                        .get()
+                        .into_iter()
+                        .map(|(form, s)| {
+                            let look = if s.is_weak() { "text-rose-600 dark:text-rose-400" } else { "text-matcha-700 dark:text-matcha-300" };
+                            view! {
+                                <li class="flex items-baseline justify-between gap-2 text-sm text-zinc-700 dark:text-dim-200">
+                                    {form.label()}
+                                    <span class=format!("shrink-0 text-xs font-semibold {look}")>{format!("{}/{}", s.right, s.total)}</span>
+                                </li>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </ul>
+            <p class="mt-2 text-[11px] text-zinc-400 dark:text-dim-500">
+                "How many of your last 5 answers for each form were right. The quiz asks more often for forms you miss or haven't tried."
+            </p>
+        </section>
+    }
+}
+
 /// One question: a word, the form to give, and its place in the list.
 #[derive(Clone, PartialEq)]
 struct Asked {
@@ -242,10 +282,12 @@ struct Asked {
     form: Form,
 }
 
-/// Asks for a form of one of your words, typed in kana or romaji. Keeps a
-/// score while it is open; your review schedule isn't touched.
+/// Asks for a form of one of your words, typed in kana or romaji,
+/// weaker forms more often. Answers count toward each form's score, today's
+/// reviews and the streak; your review schedule isn't touched.
 #[component]
-fn FormsQuiz(words: Memo<Vec<YourWord>>) -> impl IntoView {
+fn FormsQuiz(words: Memo<Vec<YourWord>>, scores: Memo<BTreeMap<Form, Score>>) -> impl IntoView {
+    let state = use_app_state();
     let basic = RwSignal::new(true);
     let asked = RwSignal::new(None::<Asked>);
     let typed = RwSignal::new(String::new());
@@ -258,7 +300,8 @@ fn FormsQuiz(words: Memo<Vec<YourWord>>) -> impl IntoView {
     let next = move || {
         let last = asked.with_untracked(|a| a.as_ref().map(|a| a.place));
         let q = words.with_untracked(|ws| {
-            conjugate::question(ws, basic.get_untracked(), last, random_below)
+            scores
+                .with_untracked(|s| conjugate::question(ws, s, basic.get_untracked(), last, random_below))
                 .map(|(place, form)| Asked { place, word: ws[place].clone(), form })
         });
         typed.set(String::new());
@@ -277,6 +320,9 @@ fn FormsQuiz(words: Memo<Vec<YourWord>>) -> impl IntoView {
             *n += 1;
             *r += u32::from(right);
         });
+        if let Some(form) = asked.with_untracked(|a| a.as_ref().map(|a| a.form)) {
+            state.record_form_answer(form, right);
+        }
     };
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();

@@ -12,9 +12,8 @@ use std::collections::BTreeMap;
 
 use crate::grammar::{self, Point};
 use crate::history::ReviewEvent;
-
-/// Answers per point that count toward its score.
-pub const RECENT: u32 = 5;
+use crate::score;
+pub use crate::score::Score;
 
 /// An example with its answer in brackets, and three wrong choices.
 type Gap = (&'static str, [&'static str; 3]);
@@ -369,33 +368,10 @@ pub struct Question {
     pub answer: usize,
 }
 
-/// A point's score: how many of its last [`RECENT`] answers were right.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Score {
-    pub right: u32,
-    pub total: u32,
-}
-
-impl Score {
-    /// Worth reading again: under 80% right.
-    pub fn is_weak(self) -> bool {
-        self.right * 5 < self.total * 4
-    }
-}
-
 /// The score of every point answered so far, by id. `history` is oldest
 /// first.
 pub fn scores(history: &[ReviewEvent]) -> BTreeMap<&'static str, Score> {
-    let mut out: BTreeMap<&'static str, Score> = BTreeMap::new();
-    for e in history.iter().rev() {
-        let Some(p) = e.grammar() else { continue };
-        let s = out.entry(p.id).or_default();
-        if s.total < RECENT {
-            s.total += 1;
-            s.right += u32::from(e.correct);
-        }
-    }
-    out
+    score::scores(history, |e| e.grammar().map(|p| p.id))
 }
 
 /// How many points are weak, going well, and not tried yet.
@@ -432,20 +408,13 @@ pub fn question(
     level: Option<u8>,
     mut rand_below: impl FnMut(usize) -> usize,
 ) -> Option<Question> {
-    // 1 for five right of five, up to 6 for none.
-    let weight = |id: &str| (RECENT + 1 - scores.get(id).map_or(0, |s| s.right)) as usize;
     let at_level = |id: &str| level.is_none_or(|l| grammar::point(id).is_some_and(|p| p.level == l));
     let pool: Vec<_> = GAPS.iter().filter(|(id, _)| Some(*id) != last && at_level(id)).collect();
     if pool.is_empty() {
         return None;
     }
-    let mut at = rand_below(pool.iter().map(|(id, _)| weight(id)).sum());
-    let (id, gaps) = pool.into_iter().find(|(id, _)| {
-        let w = weight(id);
-        let here = at < w;
-        at = at.saturating_sub(w);
-        here
-    })?;
+    let weights: Vec<usize> = pool.iter().map(|(id, _)| scores.get(id).copied().unwrap_or_default().weight()).collect();
+    let (id, gaps) = pool[score::pick_weighted(&weights, rand_below(weights.iter().sum()))?];
     let example = rand_below(gaps.len());
     build(grammar::point(id)?, example, &gaps[example], &mut rand_below)
 }

@@ -375,6 +375,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **29 — Grammar quiz** | Fill-the-gap questions on the grammar points, with a score for each (see §36) |
 | **30 — Study overview** | What needs work in each part of the Study page, the last tab remembered, grammar in Your progress (see §37) |
 | **31 — More grammar points** | 30 more points at about N4, and a level choice for the list and quiz (see §38) |
+| **32 — Forms progress** | Word form quiz answers are kept: a score per form, weak forms asked more often, and shown in the Overview and Your progress (see §39) |
 
 ---
 
@@ -680,7 +681,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Checking | A test conjugates every covered word in the shipped dictionary and undoes each form with the separate `deinflect` rules; irregular classes have their own tests |
 | Your words | Matched to the dictionary by spelling and reading, then shared meaning (帰る and 変える, or the two いる). Nothing is stored: forms are worked out when shown |
 | Left out | "Want", "can", passive, causative, "let's" and command for a short list of verbs nobody does on purpose (分かる, できる, ある…). Other forms that are correct but rarely said are still shown |
-| Quiz | Types a named form; basic forms (polite, negative, past, negative past, て) or all. Accepts kana, romaji or the written form, and ではない for じゃない. Score is for the session only, with no change to schedules or history |
+| Quiz | Types a named form; basic forms (polite, negative, past, negative past, て) or all. Accepts kana, romaji or the written form, and ではない for じゃない. No change to schedules; answers were for the session only until §39 |
 
 ## 36. Grammar quiz (Phase 29)
 
@@ -707,6 +708,15 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Level | `Settings::grammar_level`: all, N5 or N4, on this device. It narrows the list and the quiz, so new N4 points don't turn up in a beginner's quiz. The overview and Your progress count every point |
 | Older versions | Links and answers for points a version doesn't know are kept but not shown, as planned in §34 |
 
-## 39. Open questions
+## 39. Forms progress (Phase 32)
+
+| Concern | Choice |
+|---|---|
+| Answers | Review history events with the id `form:<name>` (`Form::id`), like kanji and grammar answers (§31, §36), so they sync and back up with no server change. "Show answer" counts as wrong. Versions before Phase 32 count them in their word accuracy |
+| Score | `core::score`, shared with the grammar quiz: the last 5 answers, under 80% is weak. Kept per form, not per word or verb type |
+| Order | A word at random, then one of its forms, weighted as in §36. Choosing the form first would ask the same few words again and again when a form fits few of them |
+| Where | **Your forms** on the Forms tab, the Word forms card on the Overview, and a tile in Your progress |
+
+## 40. Open questions
 
 None blocking. Decisions are recorded in §1.1.
