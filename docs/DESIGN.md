@@ -380,6 +380,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **34 — Daily study goal** | Answers per day over reviews and quizzes against a goal, on Today, the Overview and in the reminder (see §41) |
 | **35 — Numbers & counters** | Readings of numbers, dates, times and 19 counters, with a typed quiz that asks weak ones more often (see §42) |
 | **36 — Furigana** | Readings above the kanji in words, examples, grammar and proverbs, with a button to turn it off (see §43) |
+| **37 — Quiz rounds** | Study quizzes of 10 or 20 questions or no end, with results and a round of what was missed (see §44) |
 
 ---
 
@@ -763,6 +764,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Setting | `Settings::hide_furigana`, on by default and per device. Off brings back the reading beside the text |
 | Markup | `<ruby>` with `<rp>`, left out when text is selected |
 
-## 44. Open questions
+## 44. Quiz rounds (Phase 37)
+
+| Concern | Choice |
+|---|---|
+| Where | The word form, grammar, listening and number quizzes. Reviews end on their own, when nothing is due |
+| Length | `Settings::round_length`: 10 (default), 20 or no end, one choice for all four and per device. Changing it on the way keeps the answers so far |
+| State | `core::rounds::Round`, in memory only. Every answer is in the review history already, so leaving early loses nothing but the results |
+| Missed | Each question once, in order. Going over them asks exactly those, whatever the length, with any choices in a new order; what is missed again can be gone over again. These answers count like any other |
+| New round | Choosing other questions (level, forms, set, exercise) starts one |
+
+## 45. Open questions
 
 None blocking. Decisions are recorded in §1.1.

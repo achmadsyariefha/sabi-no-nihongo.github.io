@@ -112,7 +112,13 @@ pub fn next_sentence(scores: &Scores, last: Option<&str>, level: Option<u8>, mut
     let weights: Vec<usize> = pool.iter().map(|p| weight(scores, &point_key(p))).collect();
     let point = pool[score::pick_weighted(&weights, rand_below(weights.iter().sum()))?];
     let example = &point.examples[rand_below(point.examples.len())];
+    Some(sentence(point, example, level, rand_below))
+}
 
+/// `example` of `point` to hear, with wrong choices from points of `level`
+/// if given.
+pub fn sentence(point: &'static Point, example: &'static Example, level: Option<u8>, mut rand_below: impl FnMut(usize) -> usize) -> Sentence {
+    let at_level = |p: &&Point| level.is_none_or(|l| p.level == l);
     let mut others: Vec<&str> =
         grammar::POINTS.iter().filter(at_level).filter(|p| p.id != point.id).flat_map(|p| p.examples).map(|e| e.english).collect();
     let take = (CHOICES - 1).min(others.len());
@@ -123,7 +129,7 @@ pub fn next_sentence(scores: &Scores, last: Option<&str>, level: Option<u8>, mut
     let mut options: Vec<String> = others[..take].iter().map(|s| (*s).to_owned()).collect();
     let answer = rand_below(take + 1);
     options.insert(answer, example.english.to_owned());
-    Some(Sentence { point, example, choice: Choice { options, answer } })
+    Sentence { point, example, choice: Choice { options, answer } }
 }
 
 #[cfg(test)]

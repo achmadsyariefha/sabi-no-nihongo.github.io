@@ -3,12 +3,14 @@
 
 use leptos::html::Input;
 use leptos::prelude::*;
+use sabi_core::grammar::{Example, Point};
 use sabi_core::listening::{self, Scores, Sentence};
 use sabi_core::{DailyEntry, grammar, jlpt};
 
 use crate::components::audio_settings::AudioSettings;
 use crate::components::furigana::{Ruby, RubySentence, reading_beside, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
+use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds, focus_soon};
 use crate::services::random::random_below;
 use crate::services::speech;
 use crate::state::use_app_state;
@@ -20,6 +22,9 @@ const MAIN: &str = "px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white 
 const SIDE: &str = "px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800";
 const RIGHT: &str = "text-matcha-800 dark:text-matcha-200";
 const WRONG: &str = "text-rose-700 dark:text-rose-300";
+
+/// A sentence that was asked, and the point it shows.
+type Heard = (&'static Point, &'static Example);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -33,7 +38,6 @@ pub fn ListeningStudy() -> impl IntoView {
     let kind = RwSignal::new(Kind::Words);
     // Browsers only speak after a tap, so nothing plays until Start.
     let started = RwSignal::new(false);
-    let score = RwSignal::new((0u32, 0u32));
     let supported = speech::is_supported();
     let voices = RwSignal::new(speech::japanese_voices().len());
     speech::on_voices_changed(move || {
@@ -53,7 +57,6 @@ pub fn ListeningStudy() -> impl IntoView {
                 on:click=move |_| {
                     if kind.get_untracked() != value {
                         speech::stop();
-                        score.set((0, 0));
                         kind.set(value);
                     }
                 }
@@ -103,12 +106,9 @@ pub fn ListeningStudy() -> impl IntoView {
                 class="rounded-2xl border-2 border-zinc-200/90 dark:border-dim-800 bg-white dark:bg-dim-900 p-5 sm:p-6 space-y-4"
                 aria-label="Listening quiz"
             >
-                <div class="flex items-center justify-between text-xs text-zinc-400">
-                    <span class="font-semibold uppercase tracking-wider">
-                        {move || if kind.get() == Kind::Words { "Type what you hear" } else { "What does it mean?" }}
-                    </span>
-                    <span>{move || { let (r, n) = score.get(); format!("{r} of {n} right") }}</span>
-                </div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    {move || if kind.get() == Kind::Words { "Type what you hear" } else { "What does it mean?" }}
+                </p>
                 {move || {
                     if kind.get() == Kind::Words && !has_words.get() {
                         view! {
@@ -132,9 +132,9 @@ pub fn ListeningStudy() -> impl IntoView {
                         }
                             .into_any()
                     } else if kind.get() == Kind::Words {
-                        view! { <WordQuiz scores score /> }.into_any()
+                        view! { <WordQuiz scores /> }.into_any()
                     } else {
-                        view! { <SentenceQuiz scores score /> }.into_any()
+                        view! { <SentenceQuiz scores /> }.into_any()
                     }
                 }}
             </section>
@@ -171,16 +171,10 @@ fn PlayButtons(#[prop(into)] text: Signal<String>) -> impl IntoView {
     }
 }
 
-fn count(score: RwSignal<(u32, u32)>, right: bool) {
-    score.update(|(r, n)| {
-        *n += 1;
-        *r += u32::from(right);
-    });
-}
-
 #[component]
-fn WordQuiz(scores: Memo<Scores>, score: RwSignal<(u32, u32)>) -> impl IntoView {
+fn WordQuiz(scores: Memo<Scores>) -> impl IntoView {
     let state = use_app_state();
+    let rounds = Rounds::<DailyEntry>::new();
     let asked = RwSignal::new(None::<DailyEntry>);
     let typed = RwSignal::new(String::new());
     // Right or wrong, once answered.
@@ -191,9 +185,9 @@ fn WordQuiz(scores: Memo<Scores>, score: RwSignal<(u32, u32)>) -> impl IntoView 
 
     let next = move || {
         let last = asked.with_untracked(|a| a.as_ref().map(|e| e.id.clone()));
-        let word = state.entries.with_untracked(|list| {
+        let word = rounds.planned().or_else(|| state.entries.with_untracked(|list| {
             scores.with_untracked(|s| listening::next_word(list, s, last.as_deref(), random_below)).map(|i| list[i].clone())
-        });
+        }));
         typed.set(String::new());
         result.set(None);
         unreadable.set(false);
@@ -204,17 +198,25 @@ fn WordQuiz(scores: Memo<Scores>, score: RwSignal<(u32, u32)>) -> impl IntoView 
         }
     };
     next();
+    let start = move |missed: bool| {
+        rounds.restart(missed);
+        next();
+        focus_soon(input);
+    };
     let finish = move |right: bool| {
-        let Some(id) = asked.with_untracked(|a| a.as_ref().map(|e| e.id.clone())) else { return };
+        let Some(entry) = asked.get_untracked() else { return };
         result.set(Some(right));
         unreadable.set(false);
-        count(score, right);
-        state.record_listening_answer(&id, right);
+        state.record_listening_answer(&entry.id, right);
+        rounds.answer(entry, right);
     };
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         if result.get_untracked().is_some() {
-            return next();
+            if !rounds.finish() {
+                next();
+            }
+            return;
         }
         match asked.with_untracked(|a| a.as_ref().and_then(|e| listening::check_word(e, &typed.get_untracked()))) {
             Some(right) => finish(right),
@@ -224,61 +226,65 @@ fn WordQuiz(scores: Memo<Scores>, score: RwSignal<(u32, u32)>) -> impl IntoView 
     let answered = move || result.with(Option::is_some);
 
     view! {
-        <PlayButtons text=spoken />
-        <form class="max-w-md mx-auto space-y-3" on:submit=submit>
-            <input
-                node_ref=input
-                type="text"
-                class="w-full rounded-xl border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 px-4 py-3 text-center font-jp text-base focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800"
-                placeholder="Type it in kana or romaji"
-                aria-label="What you heard"
-                autocomplete="off"
-                autocapitalize="none"
-                spellcheck="false"
-                prop:value=move || typed.get()
-                prop:readOnly=answered
-                on:input=move |ev| {
-                    typed.set(event_target_value(&ev));
-                    unreadable.set(false);
-                }
-            />
-            <div class="text-center text-sm" aria-live="polite">
-                {move || {
-                    if unreadable.get() {
-                        return Some(view! { <p class="text-zinc-500 dark:text-dim-400">"That isn't kana or romaji I can read."</p> }.into_any());
+        <RoundStatus rounds />
+        <Show when=move || rounds.is_playing() fallback=move || view! { <RoundResults rounds missed=missed_word on_start=start /> }>
+            <PlayButtons text=spoken />
+            <form class="max-w-md mx-auto space-y-3" on:submit=submit>
+                <input
+                    node_ref=input
+                    type="text"
+                    class="w-full rounded-xl border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 px-4 py-3 text-center font-jp text-base focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800"
+                    placeholder="Type it in kana or romaji"
+                    aria-label="What you heard"
+                    autocomplete="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    prop:value=move || typed.get()
+                    prop:readOnly=answered
+                    on:input=move |ev| {
+                        typed.set(event_target_value(&ev));
+                        unreadable.set(false);
                     }
-                    let right = result.get()?;
-                    let e = asked.get_untracked()?;
-                    let (look, verdict) = if right { (RIGHT, "Right: ") } else { (WRONG, "It's ") };
-                    Some(
-                        view! {
-                            <p class=look>
-                                {verdict} <span class="font-jp font-bold text-lg" lang="ja"><Ruby text=e.japanese.clone() reading=e.reading.clone() /></span>
-                                <span class="font-jp ml-2 text-xs" lang="ja">{reading_beside(&e.japanese, &e.reading)}</span>
-                            </p>
-                            <p class="text-zinc-600 dark:text-dim-300">{e.translation}</p>
+                />
+                <div class="text-center text-sm" aria-live="polite">
+                    {move || {
+                        if unreadable.get() {
+                            return Some(view! { <p class="text-zinc-500 dark:text-dim-400">"That isn't kana or romaji I can read."</p> }.into_any());
                         }
-                            .into_any(),
-                    )
-                }}
-            </div>
-            <div class="flex justify-center gap-2">
-                <button type="submit" class=MAIN>
-                    {move || if answered() { "Next" } else { "Check" }}
-                </button>
-                <Show when=move || !answered()>
-                    <button type="button" class=SIDE on:click=move |_| finish(false)>
-                        "Show answer"
+                        let right = result.get()?;
+                        let e = asked.get_untracked()?;
+                        let (look, verdict) = if right { (RIGHT, "Right: ") } else { (WRONG, "It's ") };
+                        Some(
+                            view! {
+                                <p class=look>
+                                    {verdict} <span class="font-jp font-bold text-lg" lang="ja"><Ruby text=e.japanese.clone() reading=e.reading.clone() /></span>
+                                    <span class="font-jp ml-2 text-xs" lang="ja">{reading_beside(&e.japanese, &e.reading)}</span>
+                                </p>
+                                <p class="text-zinc-600 dark:text-dim-300">{e.translation}</p>
+                            }
+                                .into_any(),
+                        )
+                    }}
+                </div>
+                <div class="flex justify-center gap-2">
+                    <button type="submit" class=MAIN>
+                        {move || if answered() { rounds.next_label() } else { "Check" }}
                     </button>
-                </Show>
-            </div>
-        </form>
+                    <Show when=move || !answered()>
+                        <button type="button" class=SIDE on:click=move |_| finish(false)>
+                            "Show answer"
+                        </button>
+                    </Show>
+                </div>
+            </form>
+        </Show>
     }
 }
 
 #[component]
-fn SentenceQuiz(scores: Memo<Scores>, score: RwSignal<(u32, u32)>) -> impl IntoView {
+fn SentenceQuiz(scores: Memo<Scores>) -> impl IntoView {
     let state = use_app_state();
+    let rounds = Rounds::<Heard>::new();
     let question = RwSignal::new(None::<Sentence>);
     let picked = RwSignal::new(None::<usize>);
     let spoken = Signal::derive(move || question.with(|q| q.as_ref().map(|q| q.example.japanese.to_owned())).unwrap_or_default());
@@ -286,77 +292,104 @@ fn SentenceQuiz(scores: Memo<Scores>, score: RwSignal<(u32, u32)>) -> impl IntoV
     let next = move |level: Option<u8>| {
         let last = question.with_untracked(|q| q.as_ref().map(|q| q.point.id));
         picked.set(None);
-        question.set(scores.with_untracked(|s| listening::next_sentence(s, last, level, random_below)));
+        question.set(match rounds.planned() {
+            Some((point, example)) => Some(listening::sentence(point, example, level, random_below)),
+            None => scores.with_untracked(|s| listening::next_sentence(s, last, level, random_below)),
+        });
         spoken.with_untracked(|t| speech::say(t));
     };
-    // A first question, and a new one when the level changes.
+    // A first question, and a new round when the level changes.
     let level = Memo::new(move |_| state.grammar_level());
-    Effect::new(move |_| next(level.get()));
+    Effect::new(move |_| {
+        let level = level.get();
+        rounds.restart(false);
+        next(level);
+    });
+    let start = move |missed: bool| {
+        rounds.restart(missed);
+        next(level.get_untracked());
+    };
     let pick = move |i: usize| {
         if picked.get_untracked().is_some() {
             return;
         }
-        let Some((key, answer)) = question.with_untracked(|q| q.as_ref().map(|q| (listening::point_key(q.point), q.choice.answer))) else {
+        let Some((point, example, answer)) = question.with_untracked(|q| q.as_ref().map(|q| (q.point, q.example, q.choice.answer))) else {
             return;
         };
         picked.set(Some(i));
-        count(score, i == answer);
-        state.record_listening_answer(&key, i == answer);
+        rounds.answer((point, example), i == answer);
+        state.record_listening_answer(&listening::point_key(point), i == answer);
     };
 
     view! {
-        <PlayButtons text=spoken />
-        {move || {
-            question
-                .get()
-                .map(|q| {
-                    let Sentence { point, example, choice } = q;
-                    let answer = choice.answer;
-                    view! {
-                        <ol class="max-w-md mx-auto space-y-2" aria-label="What it means">
-                            {choice
-                                .options
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, text)| {
-                                    let class = move || {
-                                        let look = match picked.get() {
-                                            None => "border-zinc-200 dark:border-dim-700 text-zinc-800 dark:text-dim-100 hover:bg-zinc-50 dark:hover:bg-dim-800",
-                                            Some(_) if i == answer => "border-matcha-400 bg-matcha-50 dark:bg-matcha-900/40 text-matcha-800 dark:text-matcha-200",
-                                            Some(p) if p == i => "border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
-                                            _ => "border-zinc-200 dark:border-dim-800 text-zinc-400 dark:text-dim-500",
+        <RoundStatus rounds />
+        <Show when=move || rounds.is_playing() fallback=move || view! { <RoundResults rounds missed=missed_sentence on_start=start /> }>
+            <PlayButtons text=spoken />
+            {move || {
+                question
+                    .get()
+                    .map(|q| {
+                        let Sentence { point, example, choice } = q;
+                        let answer = choice.answer;
+                        view! {
+                            <ol class="max-w-md mx-auto space-y-2" aria-label="What it means">
+                                {choice
+                                    .options
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, text)| {
+                                        let class = move || {
+                                            let look = match picked.get() {
+                                                None => "border-zinc-200 dark:border-dim-700 text-zinc-800 dark:text-dim-100 hover:bg-zinc-50 dark:hover:bg-dim-800",
+                                                Some(_) if i == answer => "border-matcha-400 bg-matcha-50 dark:bg-matcha-900/40 text-matcha-800 dark:text-matcha-200",
+                                                Some(p) if p == i => "border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
+                                                _ => "border-zinc-200 dark:border-dim-800 text-zinc-400 dark:text-dim-500",
+                                            };
+                                            format!("w-full px-4 py-3 rounded-xl border text-left text-sm font-medium transition-colors {look}")
                                         };
-                                        format!("w-full px-4 py-3 rounded-xl border text-left text-sm font-medium transition-colors {look}")
-                                    };
-                                    view! {
-                                        <li>
-                                            <button type="button" class=class disabled=move || picked.get().is_some() on:click=move |_| pick(i)>
-                                                {text}
-                                            </button>
-                                        </li>
-                                    }
-                                })
-                                .collect_view()}
-                        </ol>
-                        <div aria-live="polite">
-                            <Show when=move || picked.get().is_some()>
-                                <div class="text-center space-y-1">
-                                    <p class="font-jp text-lg font-bold text-zinc-900 dark:text-white" lang="ja"><RubySentence text=example.japanese reading=example.reading /></p>
-                                    {move || {
-                                        sentence_reading_beside(example.japanese, example.reading)
-                                            .map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })
-                                    }}
-                                    <p class="text-xs text-zinc-500 dark:text-dim-400">
-                                        "Uses " <span class="font-jp font-semibold">{point.title}</span> {format!(": {}", point.meaning)}
-                                    </p>
-                                    <button type="button" class=format!("mt-2 {MAIN}") on:click=move |_| next(level.get_untracked())>
-                                        "Next"
-                                    </button>
-                                </div>
-                            </Show>
-                        </div>
-                    }
-                })
-        }}
+                                        view! {
+                                            <li>
+                                                <button type="button" class=class disabled=move || picked.get().is_some() on:click=move |_| pick(i)>
+                                                    {text}
+                                                </button>
+                                            </li>
+                                        }
+                                    })
+                                    .collect_view()}
+                            </ol>
+                            <div aria-live="polite">
+                                <Show when=move || picked.get().is_some()>
+                                    <div class="text-center space-y-1">
+                                        <p class="font-jp text-lg font-bold text-zinc-900 dark:text-white" lang="ja"><RubySentence text=example.japanese reading=example.reading /></p>
+                                        {move || {
+                                            sentence_reading_beside(example.japanese, example.reading)
+                                                .map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })
+                                        }}
+                                        <p class="text-xs text-zinc-500 dark:text-dim-400">
+                                            "Uses " <span class="font-jp font-semibold">{point.title}</span> {format!(": {}", point.meaning)}
+                                        </p>
+                                        <button type="button" class=format!("mt-2 {MAIN}") on:click=move |_| if !rounds.finish() { next(level.get_untracked()) }>
+                                            {move || rounds.next_label()}
+                                        </button>
+                                    </div>
+                                </Show>
+                            </div>
+                        }
+                    })
+            }}
+        </Show>
+    }
+}
+
+fn missed_word(e: &DailyEntry) -> Missed {
+    Missed { text: e.japanese.clone(), reading: e.reading.clone(), about: e.translation.clone(), ..Missed::default() }
+}
+
+fn missed_sentence((_, example): &Heard) -> Missed {
+    Missed {
+        text: example.japanese.to_owned(),
+        reading: example.reading.to_owned(),
+        about: example.english.to_owned(),
+        ..Missed::default()
     }
 }

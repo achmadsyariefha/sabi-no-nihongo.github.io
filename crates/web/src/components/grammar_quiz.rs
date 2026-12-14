@@ -4,10 +4,12 @@
 use std::collections::BTreeMap;
 
 use leptos::prelude::*;
+use sabi_core::grammar::Point;
 use sabi_core::grammar_quiz::{self, Question, Score};
 
 use crate::components::furigana::{RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
+use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds};
 use crate::services::random::random_below;
 use crate::services::speech;
 use crate::state::use_app_state;
@@ -22,39 +24,49 @@ pub fn GrammarQuiz(scores: Memo<BTreeMap<&'static str, Score>>) -> impl IntoView
     let state = use_app_state();
     let question = RwSignal::new(None::<Question>);
     let picked = RwSignal::new(None::<usize>);
-    let score = RwSignal::new((0u32, 0u32));
+    // A point and which of its examples.
+    let rounds = Rounds::<(&'static Point, usize)>::new();
     let no_speech = !speech::is_supported();
 
     let next = move |level: Option<u8>| {
         let last = question.with_untracked(|q| q.as_ref().map(|q| q.point.id));
         picked.set(None);
-        question.set(scores.with_untracked(|s| grammar_quiz::question(s, last, level, random_below)));
+        question.set(match rounds.planned() {
+            Some((point, example)) => grammar_quiz::again(point, example, random_below),
+            None => scores.with_untracked(|s| grammar_quiz::question(s, last, level, random_below)),
+        });
     };
-    // A first question, and a new one when the level changes.
+    // A first question, and a new round when the level changes.
     let level = Memo::new(move |_| state.grammar_level());
     // `get`, not `track`: a memo that is never read never notices changes.
-    Effect::new(move |_| next(level.get()));
+    Effect::new(move |_| {
+        let level = level.get();
+        rounds.restart(false);
+        next(level);
+    });
+    let start = move |missed: bool| {
+        rounds.restart(missed);
+        next(level.get_untracked());
+    };
     let pick = move |i: usize| {
         if picked.get_untracked().is_some() {
             return;
         }
-        let Some((point, answer)) = question.with_untracked(|q| q.as_ref().map(|q| (q.point.id, q.answer))) else { return };
+        let Some((point, example, answer)) = question.with_untracked(|q| q.as_ref().map(|q| (q.point, q.example, q.answer))) else { return };
         picked.set(Some(i));
         let right = i == answer;
-        score.update(|(r, n)| {
-            *n += 1;
-            *r += u32::from(right);
-        });
-        state.record_grammar_answer(point, right);
+        rounds.answer((point, example), right);
+        state.record_grammar_answer(point.id, right);
     };
 
     view! {
         <section class="rounded-2xl border-2 border-zinc-200/90 dark:border-dim-800 bg-white dark:bg-dim-900 p-5 sm:p-6 space-y-4" aria-label="Grammar quiz">
-            <div class="flex items-center justify-between text-xs text-zinc-400">
-                <span class="font-semibold uppercase tracking-wider">"Fill the gap"</span>
-                <span>{move || { let (r, n) = score.get(); format!("{r} of {n} right") }}</span>
-            </div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-zinc-400">"Fill the gap"</p>
+            <RoundStatus rounds />
             {move || {
+                if !rounds.is_playing() {
+                    return Some(view! { <RoundResults rounds missed on_start=start /> }.into_any());
+                }
                 question
                     .get()
                     .map(|q| {
@@ -125,9 +137,9 @@ pub fn GrammarQuiz(scores: Memo<BTreeMap<&'static str, Score>>) -> impl IntoView
                                             <button
                                                 type="button"
                                                 class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold"
-                                                on:click=move |_| next(level.get_untracked())
+                                                on:click=move |_| if !rounds.finish() { next(level.get_untracked()) }
                                             >
-                                                "Next"
+                                                {move || rounds.next_label()}
                                             </button>
                                             <button
                                                 type="button"
@@ -143,8 +155,19 @@ pub fn GrammarQuiz(scores: Memo<BTreeMap<&'static str, Score>>) -> impl IntoView
                                 </Show>
                             </div>
                         }
+                            .into_any()
                     })
             }}
         </section>
+    }
+}
+
+fn missed((point, example): &(&'static Point, usize)) -> Missed {
+    let ex = &point.examples[*example];
+    Missed {
+        text: ex.japanese.to_owned(),
+        reading: ex.reading.to_owned(),
+        about: format!("{}: {}", point.title, point.meaning),
+        ..Missed::default()
     }
 }

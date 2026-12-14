@@ -5,6 +5,7 @@ use leptos::prelude::*;
 use sabi_core::numbers::{self, Item, Scores};
 
 use crate::components::icon::{Icon, IconName};
+use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds, focus_soon};
 use crate::services::random::random_below;
 use crate::services::speech;
 use crate::state::use_app_state;
@@ -155,11 +156,13 @@ fn NumbersQuiz(scores: Memo<Scores>) -> impl IntoView {
     // Right or wrong, once answered.
     let result = RwSignal::new(None::<bool>);
     let unreadable = RwSignal::new(false);
-    let score = RwSignal::new((0u32, 0u32));
+    let rounds = Rounds::<Item>::new();
     let input = NodeRef::<leptos::html::Input>::new();
 
     let next = move || {
-        let q = scores.with_untracked(|s| numbers::question(only.get_untracked(), s, asked.get_untracked(), random_below));
+        let q = rounds
+            .planned()
+            .or_else(|| scores.with_untracked(|s| numbers::question(only.get_untracked(), s, asked.get_untracked(), random_below)));
         typed.set(String::new());
         result.set(None);
         unreadable.set(false);
@@ -171,21 +174,25 @@ fn NumbersQuiz(scores: Memo<Scores>) -> impl IntoView {
         }
     };
     next();
+    let start = move |missed: bool| {
+        rounds.restart(missed);
+        next();
+    };
     let finish = move |right: bool| {
         let Some(item) = asked.get_untracked() else { return };
         result.set(Some(right));
         unreadable.set(false);
-        score.update(|(r, n)| {
-            *n += 1;
-            *r += u32::from(right);
-        });
+        rounds.answer(item, right);
         state.record_number_answer(item, right);
     };
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         if result.get_untracked().is_some() {
-            next();
-            return focus();
+            if !rounds.finish() {
+                next();
+                focus();
+            }
+            return;
         }
         match asked.get_untracked().and_then(|i| i.check(&typed.get_untracked())) {
             Some(right) => finish(right),
@@ -195,7 +202,7 @@ fn NumbersQuiz(scores: Memo<Scores>) -> impl IntoView {
     let choose = move |ev| {
         let value = event_target_value(&ev);
         only.set(numbers::set_ids().find(|id| *id == value));
-        next();
+        start(false);
     };
     let answered = move || result.with(Option::is_some);
     let prompt = move || {
@@ -244,51 +251,55 @@ fn NumbersQuiz(scores: Memo<Scores>) -> impl IntoView {
 
     view! {
         <section class="rounded-2xl border-2 border-zinc-200/90 dark:border-dim-800 bg-white dark:bg-dim-900 p-5 sm:p-6 space-y-4" aria-label="Numbers quiz">
-            <div class="flex items-center justify-between gap-2 text-xs text-zinc-400">
-                <select
-                    class=format!("{INPUT} min-w-0 rounded-full px-3 py-1.5 text-zinc-700 dark:text-dim-200")
-                    aria-label="What to ask"
-                    on:change=choose
-                >
-                    <option value="">"Everything"</option>
-                    {numbers::set_ids().map(|id| view! { <option value=id>{numbers::set_title(id)}</option> }).collect_view()}
-                </select>
-                <span class="shrink-0">{move || { let (r, n) = score.get(); format!("{r} of {n} right") }}</span>
-            </div>
-            {prompt}
-            <form class="max-w-md mx-auto space-y-3" on:submit=submit>
-                <input
-                    node_ref=input
-                    type="text"
-                    class=format!("{INPUT} w-full rounded-xl px-4 py-3 text-center font-jp text-base")
-                    placeholder="Type its reading in kana or romaji"
-                    aria-label="Your answer"
-                    autocomplete="off"
-                    autocapitalize="none"
-                    spellcheck="false"
-                    prop:value=move || typed.get()
-                    prop:readOnly=answered
-                    on:input=move |ev| {
-                        typed.set(event_target_value(&ev));
-                        unreadable.set(false);
-                    }
-                />
-                <div class="text-center text-sm" aria-live="polite">{verdict}</div>
-                <div class="flex justify-center gap-2">
-                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold">
-                        {move || if answered() { "Next" } else { "Check" }}
-                    </button>
-                    <Show when=move || !answered()>
-                        <button
-                            type="button"
-                            class="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800"
-                            on:click=move |_| finish(false)
-                        >
-                            "Show answer"
+            <select
+                class=format!("{INPUT} max-w-full rounded-full px-3 py-1.5 text-zinc-700 dark:text-dim-200")
+                aria-label="What to ask"
+                on:change=choose
+            >
+                <option value="">"Everything"</option>
+                {numbers::set_ids().map(|id| view! { <option value=id>{numbers::set_title(id)}</option> }).collect_view()}
+            </select>
+            <RoundStatus rounds />
+            <Show when=move || rounds.is_playing() fallback=move || view! { <RoundResults rounds missed on_start=move |m| { start(m); focus_soon(input) } /> }>
+                {prompt}
+                <form class="max-w-md mx-auto space-y-3" on:submit=submit>
+                    <input
+                        node_ref=input
+                        type="text"
+                        class=format!("{INPUT} w-full rounded-xl px-4 py-3 text-center font-jp text-base")
+                        placeholder="Type its reading in kana or romaji"
+                        aria-label="Your answer"
+                        autocomplete="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        prop:value=move || typed.get()
+                        prop:readOnly=answered
+                        on:input=move |ev| {
+                            typed.set(event_target_value(&ev));
+                            unreadable.set(false);
+                        }
+                    />
+                    <div class="text-center text-sm" aria-live="polite">{verdict}</div>
+                    <div class="flex justify-center gap-2">
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold">
+                            {move || if answered() { rounds.next_label() } else { "Check" }}
                         </button>
-                    </Show>
-                </div>
-            </form>
+                        <Show when=move || !answered()>
+                            <button
+                                type="button"
+                                class="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                                on:click=move |_| finish(false)
+                            >
+                                "Show answer"
+                            </button>
+                        </Show>
+                    </div>
+                </form>
+            </Show>
         </section>
     }
+}
+
+fn missed(item: &Item) -> Missed {
+    Missed { text: item.written(), about: item.meaning(), answer: item.readings().swap_remove(0), ..Missed::default() }
 }

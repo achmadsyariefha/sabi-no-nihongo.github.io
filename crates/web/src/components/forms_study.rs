@@ -11,6 +11,7 @@ use sabi_core::dict::search_key;
 use sabi_core::score::Score;
 
 use crate::components::icon::{Icon, IconName};
+use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds, focus_soon};
 use crate::services::random::random_below;
 use crate::services::{dictionary, speech};
 use crate::state::use_app_state;
@@ -290,16 +291,16 @@ fn FormsQuiz(words: Memo<Vec<YourWord>>, scores: Memo<BTreeMap<Form, Score>>) ->
     // Right or wrong, once answered.
     let result = RwSignal::new(None::<bool>);
     let unreadable = RwSignal::new(false);
-    let score = RwSignal::new((0u32, 0u32));
+    let rounds = Rounds::<Asked>::new();
     let input = NodeRef::<leptos::html::Input>::new();
 
     let next = move || {
         let last = asked.with_untracked(|a| a.as_ref().map(|a| a.place));
-        let q = words.with_untracked(|ws| {
+        let q = rounds.planned().or_else(|| words.with_untracked(|ws| {
             scores
                 .with_untracked(|s| conjugate::question(ws, s, basic.get_untracked(), last, random_below))
                 .map(|(place, form)| Asked { place, word: ws[place].clone(), form })
-        });
+        }));
         typed.set(String::new());
         result.set(None);
         unreadable.set(false);
@@ -309,21 +310,26 @@ fn FormsQuiz(words: Memo<Vec<YourWord>>, scores: Memo<BTreeMap<Form, Score>>) ->
         }
     };
     next();
+    let start = move |missed: bool| {
+        rounds.restart(missed);
+        next();
+        focus_soon(input);
+    };
     let finish = move |right: bool| {
         result.set(Some(right));
         unreadable.set(false);
-        score.update(|(r, n)| {
-            *n += 1;
-            *r += u32::from(right);
-        });
-        if let Some(form) = asked.with_untracked(|a| a.as_ref().map(|a| a.form)) {
-            state.record_form_answer(form, right);
+        if let Some(a) = asked.get_untracked() {
+            state.record_form_answer(a.form, right);
+            rounds.answer(a, right);
         }
     };
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         if result.get_untracked().is_some() {
-            return next();
+            if !rounds.finish() {
+                next();
+            }
+            return;
         }
         let checked = asked.with_untracked(|a| a.as_ref().and_then(|a| a.word.word.check(a.form, &typed.get_untracked())));
         match checked {
@@ -350,7 +356,7 @@ fn FormsQuiz(words: Memo<Vec<YourWord>>, scores: Memo<BTreeMap<Form, Score>>) ->
                 on:click=move |_| {
                     if basic.get_untracked() != value {
                         basic.set(value);
-                        next();
+                        start(false);
                     }
                 }
             >
@@ -361,85 +367,97 @@ fn FormsQuiz(words: Memo<Vec<YourWord>>, scores: Memo<BTreeMap<Form, Score>>) ->
 
     view! {
         <section class="rounded-2xl border-2 border-zinc-200/90 dark:border-dim-800 bg-white dark:bg-dim-900 p-5 sm:p-6 space-y-4" aria-label="Forms quiz">
-            <div class="flex items-center justify-between gap-2 text-xs text-zinc-400">
-                <div class="flex gap-2" role="group" aria-label="Which forms">
-                    {choice("Basic forms", true)}
-                    {choice("All forms", false)}
-                </div>
-                <span>{move || { let (r, n) = score.get(); format!("{r} of {n} right") }}</span>
+            <div class="flex gap-2" role="group" aria-label="Which forms">
+                {choice("Basic forms", true)}
+                {choice("All forms", false)}
             </div>
-            {move || {
-                asked
-                    .get()
-                    .map(|a| {
-                        let (written, kana) = (a.word.word.written(), a.word.word.kana());
-                        let reading = (kana != written).then_some(kana);
-                        view! {
-                            <div class="text-center space-y-1">
-                                <p class="font-jp text-4xl text-zinc-900 dark:text-white" lang="ja">{written}</p>
-                                {reading.map(|r| view! { <p class="font-jp text-sm text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })}
-                                <p class="text-sm text-zinc-600 dark:text-dim-300">{a.word.meaning.clone()}</p>
-                                <p class="pt-2 text-base font-bold text-sakura-600 dark:text-sakura-400">{a.form.label()}</p>
-                            </div>
-                        }
-                    })
-            }}
-            <form class="max-w-md mx-auto space-y-3" on:submit=submit>
-                <input
-                    node_ref=input
-                    type="text"
-                    class=format!("{INPUT} rounded-xl px-4 py-3 text-center font-jp text-base")
-                    placeholder="Type it in kana or romaji"
-                    aria-label="Your answer"
-                    autocomplete="off"
-                    autocapitalize="none"
-                    spellcheck="false"
-                    prop:value=move || typed.get()
-                    prop:readOnly=answered
-                    on:input=move |ev| {
-                        typed.set(event_target_value(&ev));
-                        unreadable.set(false);
-                    }
-                />
-                <div class="text-center text-sm" aria-live="polite">
-                    {move || {
-                        if unreadable.get() {
-                            return Some(view! { <p class="text-zinc-500 dark:text-dim-400">"That isn't kana or romaji I can read."</p> }.into_any());
-                        }
-                        let right = result.get()?;
-                        let f = asked.with_untracked(|a| a.as_ref().and_then(|a| a.word.word.form(a.form)))?;
-                        let reading = (f.kana != f.written).then_some(f.kana);
-                        let (look, verdict) = if right {
-                            ("text-matcha-800 dark:text-matcha-200", "Right: ")
-                        } else {
-                            ("text-rose-700 dark:text-rose-300", "It's ")
-                        };
-                        Some(
+            <RoundStatus rounds />
+            <Show when=move || rounds.is_playing() fallback=move || view! { <RoundResults rounds missed on_start=start /> }>
+                {move || {
+                    asked
+                        .get()
+                        .map(|a| {
+                            let (written, kana) = (a.word.word.written(), a.word.word.kana());
+                            let reading = (kana != written).then_some(kana);
                             view! {
-                                <p class=look>
-                                    {verdict} <span class="font-jp font-bold text-lg" lang="ja">{f.written}</span>
-                                    {reading.map(|r| view! { <span class="font-jp ml-2 text-xs" lang="ja">{r}</span> })}
-                                </p>
+                                <div class="text-center space-y-1">
+                                    <p class="font-jp text-4xl text-zinc-900 dark:text-white" lang="ja">{written}</p>
+                                    {reading.map(|r| view! { <p class="font-jp text-sm text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })}
+                                    <p class="text-sm text-zinc-600 dark:text-dim-300">{a.word.meaning.clone()}</p>
+                                    <p class="pt-2 text-base font-bold text-sakura-600 dark:text-sakura-400">{a.form.label()}</p>
+                                </div>
                             }
-                                .into_any(),
-                        )
-                    }}
-                </div>
-                <div class="flex justify-center gap-2">
-                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold">
-                        {move || if answered() { "Next" } else { "Check" }}
-                    </button>
-                    <Show when=move || !answered()>
-                        <button
-                            type="button"
-                            class="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800"
-                            on:click=move |_| finish(false)
-                        >
-                            "Show answer"
+                        })
+                }}
+                <form class="max-w-md mx-auto space-y-3" on:submit=submit>
+                    <input
+                        node_ref=input
+                        type="text"
+                        class=format!("{INPUT} rounded-xl px-4 py-3 text-center font-jp text-base")
+                        placeholder="Type it in kana or romaji"
+                        aria-label="Your answer"
+                        autocomplete="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        prop:value=move || typed.get()
+                        prop:readOnly=answered
+                        on:input=move |ev| {
+                            typed.set(event_target_value(&ev));
+                            unreadable.set(false);
+                        }
+                    />
+                    <div class="text-center text-sm" aria-live="polite">
+                        {move || {
+                            if unreadable.get() {
+                                return Some(view! { <p class="text-zinc-500 dark:text-dim-400">"That isn't kana or romaji I can read."</p> }.into_any());
+                            }
+                            let right = result.get()?;
+                            let f = asked.with_untracked(|a| a.as_ref().and_then(|a| a.word.word.form(a.form)))?;
+                            let reading = (f.kana != f.written).then_some(f.kana);
+                            let (look, verdict) = if right {
+                                ("text-matcha-800 dark:text-matcha-200", "Right: ")
+                            } else {
+                                ("text-rose-700 dark:text-rose-300", "It's ")
+                            };
+                            Some(
+                                view! {
+                                    <p class=look>
+                                        {verdict} <span class="font-jp font-bold text-lg" lang="ja">{f.written}</span>
+                                        {reading.map(|r| view! { <span class="font-jp ml-2 text-xs" lang="ja">{r}</span> })}
+                                    </p>
+                                }
+                                    .into_any(),
+                            )
+                        }}
+                    </div>
+                    <div class="flex justify-center gap-2">
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold">
+                            {move || if answered() { rounds.next_label() } else { "Check" }}
                         </button>
-                    </Show>
-                </div>
-            </form>
+                        <Show when=move || !answered()>
+                            <button
+                                type="button"
+                                class="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                                on:click=move |_| finish(false)
+                            >
+                                "Show answer"
+                            </button>
+                        </Show>
+                    </div>
+                </form>
+            </Show>
         </section>
+    }
+}
+
+fn missed(a: &Asked) -> Missed {
+    let (text, kana) = (a.word.word.written(), a.word.word.kana());
+    let (answer, answer_kana) = a.word.word.form(a.form).map(|f| (f.written, f.kana)).unwrap_or_default();
+    Missed {
+        reading: if kana == text { String::new() } else { kana },
+        text,
+        about: a.form.label().to_owned(),
+        answer_reading: if answer_kana == answer { String::new() } else { answer_kana },
+        answer,
     }
 }
