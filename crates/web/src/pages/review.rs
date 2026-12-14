@@ -12,6 +12,7 @@ use wasm_bindgen::JsCast;
 use crate::components::audio_settings::AudioSettings;
 use crate::components::empty_state::EmptyState;
 use crate::components::heatmap::{Heatmap, Palette};
+use crate::components::furigana::{FuriganaToggle, Ruby, RubySentence, reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::components::jlpt_badge::JlptBadge;
 use crate::components::quiz_card::QuizCard;
@@ -875,6 +876,9 @@ pub fn ReviewPage() -> impl IntoView {
             {header}
             {mode_picker}
             <AudioSettings />
+            <div class="flex justify-end">
+                <FuriganaToggle />
+            </div>
             {main}
             <Show when=move || state.entries.with(|l| !l.is_empty())>
                 <ReviewStatsPanel />
@@ -965,10 +969,10 @@ fn Flashcard(
         move || {
             view! {
                 <span class="block font-jp text-4xl sm:text-5xl font-bold text-zinc-900 dark:text-white tracking-wide break-words">
-                    {card.japanese.clone()}
+                    <Ruby text=card.japanese.clone() reading=card.reading.clone() />
                 </span>
-                {(!card.reading.is_empty())
-                    .then(|| view! { <span class="block mt-3 font-jp text-base font-medium text-sakura-600 dark:text-sakura-400">{card.reading.clone()}</span> })}
+                {reading_beside(&card.japanese, &card.reading)
+                    .map(|r| view! { <span class="block mt-3 font-jp text-base font-medium text-sakura-600 dark:text-sakura-400">{r}</span> })}
             }
         }
     };
@@ -994,7 +998,9 @@ fn Flashcard(
                     .map(|ex| {
                         view! {
                             <span class="block mt-3 p-3 rounded-xl bg-zinc-50 dark:bg-dim-800/60 border border-zinc-100 dark:border-dim-800 text-xs max-w-md mx-auto">
-                                <span class="block font-jp font-semibold text-zinc-800 dark:text-dim-200">{ex.japanese}</span>
+                                <span class="block font-jp font-semibold text-zinc-800 dark:text-dim-200">
+                                    <RubySentence text=ex.japanese reading=ex.reading.unwrap_or_default() entry=Some(card.clone()) />
+                                </span>
                                 {(!ex.translation.is_empty())
                                     .then(|| view! { <span class="block mt-1 text-zinc-500 italic">{ex.translation}</span> })}
                             </span>

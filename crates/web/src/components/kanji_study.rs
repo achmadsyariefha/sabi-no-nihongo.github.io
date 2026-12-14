@@ -6,6 +6,7 @@ use leptos::task::spawn_local;
 use sabi_core::kanji::{self, Kanji, KanjiAsk, KanjiQuestion, YourKanji};
 use sabi_core::srs::Rating;
 
+use crate::components::furigana::{Ruby, reading_beside};
 use crate::services::random::random_below;
 use crate::services::{clock, dictionary};
 use crate::state::use_app_state;
@@ -194,10 +195,14 @@ fn KanjiDetails(yours: YourKanji) -> impl IntoView {
                         {words
                             .into_iter()
                             .map(|(jp, rd, tr)| {
+                                let (text, reading) = (jp.clone(), rd.clone());
+                                let beside = move || {
+                                    reading_beside(&jp, &rd).map(|r| view! { <span class="font-jp text-sakura-600 dark:text-sakura-400">" " {r}</span> })
+                                };
                                 view! {
                                     <li class="text-sm">
-                                        <span class="font-jp text-zinc-900 dark:text-white" lang="ja">{jp}</span>
-                                        {(!rd.is_empty()).then(|| view! { <span class="font-jp text-sakura-600 dark:text-sakura-400">" " {rd}</span> })}
+                                        <span class="font-jp text-zinc-900 dark:text-white" lang="ja"><Ruby text reading /></span>
+                                        {beside}
                                         <span class="text-zinc-500 dark:text-dim-400">" · " {tr}</span>
                                     </li>
                                 }

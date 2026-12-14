@@ -225,6 +225,15 @@ impl AppState {
         self.settings.update(|s| s.study_goal = goal);
     }
 
+    /// Whether to show readings above kanji (Phase 36).
+    pub fn furigana(self) -> bool {
+        self.settings.with(|s| !s.hide_furigana)
+    }
+
+    pub fn set_furigana(self, on: bool) {
+        self.settings.update(|s| s.hide_furigana = !on);
+    }
+
     pub fn set_reminder(self, reminder: sabi_core::reminder::ReminderSettings) {
         self.settings.update(|s| s.reminder = reminder);
         crate::services::reminders::rearm(self);

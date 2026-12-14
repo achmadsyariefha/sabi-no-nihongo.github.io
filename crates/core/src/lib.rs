@@ -13,6 +13,7 @@ pub mod dict;
 pub mod examples;
 pub mod jlpt;
 pub mod export;
+pub mod furigana;
 pub mod grammar;
 pub mod grammar_quiz;
 pub mod history;

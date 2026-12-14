@@ -9,6 +9,7 @@ use sabi_core::jlpt;
 use sabi_core::model::sort_newest_first;
 
 use crate::components::grammar_quiz::GrammarQuiz;
+use crate::components::furigana::{FuriganaToggle, Ruby, RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::services::speech;
 use crate::state::use_app_state;
@@ -127,9 +128,12 @@ pub fn GrammarStudy() -> impl IntoView {
                     {move || if quizzing.get() { "Stop quiz" } else { "Quiz me" }}
                 </button>
             </div>
-            <div class="flex gap-2" role="group" aria-label="Level">
-                {level(None, "All levels".to_owned())}
-                {grammar::LEVELS.map(|l| level(Some(l), jlpt::label(l).to_string())).to_vec()}
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex gap-2" role="group" aria-label="Level">
+                    {level(None, "All levels".to_owned())}
+                    {grammar::LEVELS.map(|l| level(Some(l), jlpt::label(l).to_string())).to_vec()}
+                </div>
+                <FuriganaToggle />
             </div>
             <Show when=move || quizzing.get()>
                 <GrammarQuiz scores />
@@ -290,8 +294,11 @@ fn PointDetails(point: &'static Point) -> impl IntoView {
                         view! {
                             <li class="flex items-start gap-2">
                                 <div class="min-w-0 flex-1">
-                                    <p class="font-jp text-base text-zinc-900 dark:text-white">{e.japanese}</p>
-                                    <p class="font-jp text-xs text-zinc-500 dark:text-dim-400">{e.reading}</p>
+                                    <p class="font-jp text-base text-zinc-900 dark:text-white"><RubySentence text=e.japanese reading=e.reading /></p>
+                                    {move || {
+                                        sentence_reading_beside(e.japanese, e.reading)
+                                            .map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400">{r}</p> })
+                                    }}
                                     <p class="text-sm italic text-zinc-600 dark:text-dim-300">{e.english}</p>
                                 </div>
                                 <button
@@ -318,7 +325,7 @@ fn PointDetails(point: &'static Point) -> impl IntoView {
                                 <li class="flex items-start gap-2">
                                     <div class="min-w-0 flex-1">
                                         <p class="text-sm text-zinc-600 dark:text-dim-300">
-                                            <span class="font-jp text-base text-zinc-900 dark:text-white">{entry.japanese.clone()}</span>
+                                            <span class="font-jp text-base text-zinc-900 dark:text-white"><Ruby text=entry.japanese.clone() reading=entry.reading.clone() /></span>
                                             " "
                                             {entry.translation.clone()}
                                         </p>

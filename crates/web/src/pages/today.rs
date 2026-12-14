@@ -5,6 +5,7 @@ use sabi_core::proverbs::proverb_for;
 use crate::components::reminder_settings::ReminderSettingsPanel;
 use crate::components::entry_card::EntryCard;
 use crate::components::entry_form::EntryForm;
+use crate::components::furigana::{FuriganaToggle, RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::components::stat_cards::StatCards;
 use crate::state::use_app_state;
@@ -189,10 +190,10 @@ pub fn TodayPage() -> impl IntoView {
                     let p = proverb_for(state.today.get());
                     view! {
                         <div class="rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-paper dark:bg-dim-900 px-4 py-3 sm:text-right">
-                            <p class="font-jp-serif font-semibold text-zinc-900 dark:text-white">{p.japanese}</p>
+                            <p class="font-jp-serif font-semibold text-zinc-900 dark:text-white"><RubySentence text=p.japanese reading=p.reading /></p>
                             <p class="text-xs text-zinc-500 dark:text-dim-400">
-                                <span class="font-jp">{p.reading}</span>
-                                " · "
+                                {sentence_reading_beside(p.japanese, p.reading)
+                                    .map(|r| view! { <span class="font-jp">{r}</span> " · " })}
                                 {p.translation}
                             </p>
                         </div>
@@ -202,6 +203,9 @@ pub fn TodayPage() -> impl IntoView {
             <StatCards />
             {due_banner}
             {main}
+            <div class="flex justify-end">
+                <FuriganaToggle />
+            </div>
             <ReminderSettingsPanel />
         </div>
     }

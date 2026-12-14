@@ -8,6 +8,7 @@ use sabi_core::DailyEntry;
 use sabi_core::quiz::{self, Choice, MAX_HINTS, QuizMode};
 use sabi_core::sentence::{BuildSentence, FillBlank};
 
+use crate::components::furigana::{Ruby, RubySentence, reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::components::jlpt_badge::JlptBadge;
 use crate::services::speech;
@@ -129,8 +130,10 @@ pub fn QuizCard(
                         if answered() {
                             view! {
                                 <p class="font-jp text-3xl font-bold text-zinc-900 dark:text-white">
-                                    {word.clone()}
-                                    <span class="block mt-1 text-base font-medium text-sakura-600 dark:text-sakura-400">{reading.clone()}</span>
+                                    <Ruby text=word.clone() reading=reading.clone() />
+                                    <span class="block mt-1 text-base font-medium text-sakura-600 dark:text-sakura-400">
+                                        {reading_beside(&word, &reading)}
+                                    </span>
                                 </p>
                             }
                             .into_any()
@@ -142,16 +145,23 @@ pub fn QuizCard(
             }
             .into_any()
         }
-        _ => view! {
-            <div class="text-center py-2">
-                <span class="block font-jp text-4xl sm:text-5xl font-bold text-zinc-900 dark:text-white tracking-wide break-words">
-                    {card.japanese.clone()}
-                </span>
-                {show_reading_in_prompt
-                    .then(|| view! { <span class="block mt-3 font-jp text-base font-medium text-sakura-600 dark:text-sakura-400">{reading}</span> })}
-            </div>
+        _ => {
+            // Only where the reading isn't what is asked.
+            let reading = if show_reading_in_prompt { reading } else { String::new() };
+            let japanese = card.japanese.clone();
+            view! {
+                <div class="text-center py-2">
+                    <span class="block font-jp text-4xl sm:text-5xl font-bold text-zinc-900 dark:text-white tracking-wide break-words">
+                        <Ruby text=japanese.clone() reading=reading.clone() />
+                    </span>
+                    {move || {
+                        reading_beside(&japanese, &reading)
+                            .map(|r| view! { <span class="block mt-3 font-jp text-base font-medium text-sakura-600 dark:text-sakura-400">{r}</span> })
+                    }}
+                </div>
+            }
+            .into_any()
         }
-        .into_any(),
     };
 
     let has_hint = hint_answer.is_some();
@@ -280,7 +290,9 @@ pub fn QuizCard(
                     {source.clone().map(|(japanese, english, url)| {
                         view! {
                             <div class="pt-2 mt-1 border-t border-black/5 dark:border-white/10">
-                                <p class="font-jp text-sm text-zinc-800 dark:text-dim-100" lang="ja">{japanese}</p>
+                                <p class="font-jp text-sm text-zinc-800 dark:text-dim-100" lang="ja">
+                                    <RubySentence text=japanese entry=Some(card.clone()) />
+                                </p>
                                 <p class="text-xs text-zinc-500 dark:text-dim-400">
                                     {english} " · "
                                     <a href=url target="_blank" rel="noopener noreferrer" class="underline hover:text-zinc-700 dark:hover:text-dim-200">"Tatoeba"</a>
