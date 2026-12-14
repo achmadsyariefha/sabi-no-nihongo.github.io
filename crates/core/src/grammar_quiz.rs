@@ -399,6 +399,12 @@ fn build(point: &'static Point, example: usize, gap: &Gap, rand_below: &mut impl
     Some(Question { point, example, before, after, options, answer })
 }
 
+/// The question about `example` of `point` again, its choices in a new order.
+pub fn again(point: &Point, example: usize, mut rand_below: impl FnMut(usize) -> usize) -> Option<Question> {
+    let (id, gaps) = GAPS.iter().find(|(id, _)| *id == point.id)?;
+    build(grammar::point(id)?, example, gaps.get(example)?, &mut rand_below)
+}
+
 /// The next question. Points you haven't answered, or got wrong lately, come
 /// up more often; never the point `last` again. Only points of `level`, if
 /// given. `rand_below(n)` must return a number in `0..n`.
@@ -506,5 +512,18 @@ mod tests {
         let n4 = question(&s, None, Some(4), |_| 0).unwrap().point;
         assert_eq!(Some(n4.id), POINTS.iter().find(|p| p.level == 4).map(|p| p.id));
         assert_eq!(question(&s, None, Some(1), |_| 0), None);
+    }
+
+    #[test]
+    fn asks_every_question_again() {
+        for (id, gaps) in GAPS {
+            let point = grammar::point(id).unwrap();
+            for i in 0..gaps.len() {
+                let q = again(point, i, |n| n - 1).unwrap();
+                assert_eq!((q.point.id, q.example, q.options.len()), (*id, i, 4));
+                assert_eq!(format!("{}{}{}", q.before, q.options[q.answer], q.after), point.examples[i].japanese);
+            }
+            assert_eq!(again(point, gaps.len(), |_| 0), None);
+        }
     }
 }

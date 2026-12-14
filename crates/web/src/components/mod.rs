@@ -23,6 +23,7 @@ pub mod reminder_settings;
 pub mod navbar;
 pub mod quiz_card;
 pub mod review_stats;
+pub mod rounds;
 pub mod stat_cards;
 pub mod study_goal;
 pub mod study_overview;

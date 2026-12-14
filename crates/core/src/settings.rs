@@ -85,6 +85,30 @@ impl StudyGoal {
     }
 }
 
+/// Questions in a round of a study quiz (Phase 37); 0 for no end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RoundLength(pub u32);
+
+impl Default for RoundLength {
+    fn default() -> Self {
+        RoundLength(10)
+    }
+}
+
+impl RoundLength {
+    /// The lengths to choose from.
+    pub const ALL: [RoundLength; 3] = [RoundLength(10), RoundLength(20), RoundLength(0)];
+
+    pub fn count(self) -> Option<usize> {
+        (self.0 > 0).then_some(self.0 as usize)
+    }
+
+    pub fn label(self) -> String {
+        self.count().map_or_else(|| "Endless".to_owned(), |n| format!("{n} questions"))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -109,6 +133,7 @@ pub struct Settings {
     pub study_goal: StudyGoal,
     /// Furigana is shown unless turned off (Phase 36).
     pub hide_furigana: bool,
+    pub round_length: RoundLength,
 }
 
 impl Theme {
@@ -139,6 +164,7 @@ mod tests {
         assert_eq!(old.study_tab, StudyTab::Overview);
         assert_eq!(old.study_goal.count(), None);
         assert!(!old.hide_furigana);
+        assert_eq!(old.round_length.count(), Some(10));
     }
 
     #[test]
@@ -155,7 +181,7 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null,"studyGoal":0,"hideFurigana":false}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null,"studyGoal":0,"hideFurigana":false,"roundLength":10}"#
         );
     }
 

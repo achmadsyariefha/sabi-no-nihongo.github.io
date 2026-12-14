@@ -28,6 +28,7 @@ pub mod quiz;
 pub mod reminder;
 pub mod review;
 pub mod romaji;
+pub mod rounds;
 pub mod score;
 pub mod sentence;
 pub mod srs;

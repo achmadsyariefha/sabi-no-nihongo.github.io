@@ -12,7 +12,7 @@ use sabi_core::quiz::QuizMode;
 use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
-use sabi_core::settings::{Settings, SpeechRate, StudyGoal, StudyTab, Theme};
+use sabi_core::settings::{RoundLength, Settings, SpeechRate, StudyGoal, StudyTab, Theme};
 use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, grammar, lists, tags};
 
 use crate::services::{clock, ids, speech, storage, theme};
@@ -223,6 +223,15 @@ impl AppState {
 
     pub fn set_study_goal(self, goal: StudyGoal) {
         self.settings.update(|s| s.study_goal = goal);
+    }
+
+    /// Questions in a round of a study quiz (Phase 37).
+    pub fn round_length(self) -> RoundLength {
+        self.settings.with(|s| s.round_length)
+    }
+
+    pub fn set_round_length(self, length: RoundLength) {
+        self.settings.update(|s| s.round_length = length);
     }
 
     /// Whether to show readings above kanji (Phase 36).
