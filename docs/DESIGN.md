@@ -376,6 +376,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **30 — Study overview** | What needs work in each part of the Study page, the last tab remembered, grammar in Your progress (see §37) |
 | **31 — More grammar points** | 30 more points at about N4, and a level choice for the list and quiz (see §38) |
 | **32 — Forms progress** | Word form quiz answers are kept: a score per form, weak forms asked more often, and shown in the Overview and Your progress (see §39) |
+| **33 — Listening** | Type the word you heard, or pick what a sentence you heard means, with scores in the Overview and Your progress (see §40) |
 
 ---
 
@@ -717,6 +718,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Order | A word at random, then one of its forms, weighted as in §36. Choosing the form first would ask the same few words again and again when a form fits few of them |
 | Where | **Your forms** on the Forms tab, the Word forms card on the Overview, and a tile in Your progress |
 
-## 40. Open questions
+## 40. Listening (Phase 33)
+
+| Concern | Choice |
+|---|---|
+| What | Two exercises the Review page's Listen mode (§23) doesn't have: type a word you heard, and pick the meaning of a sentence you heard (the grammar examples; wrong choices are other examples, of the same level if one is chosen) |
+| Words | The saved reading is read, not the kanji, which voices can misread. A reading ending in は or へ that isn't a particle (母) is read in katakana, or voices may say "wa". Typed kana, romaji or the written word counts; こんにちは also as こんにちわ |
+| Answers | History events with the id `listen:<word id>` or `listen:grammar:<point>`, as in §31 and §39. Kept apart from word accuracy: hearing is a separate skill. Scored with `core::score`, weak ones first |
+| Voice | The browser's, as in §23, with **Play slowly** at 0.6 of the chosen speed. A note says so when the device has no Japanese voice. Nothing plays before a tap, as browsers block it |
+| Older versions | Count these answers in their word accuracy, as with §39 |
+
+## 41. Open questions
 
 None blocking. Decisions are recorded in §1.1.

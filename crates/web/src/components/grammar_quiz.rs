@@ -7,15 +7,11 @@ use leptos::prelude::*;
 use sabi_core::grammar_quiz::{self, Question, Score};
 
 use crate::components::icon::{Icon, IconName};
+use crate::services::random::random_below;
 use crate::services::speech;
 use crate::state::use_app_state;
 
 const OPTION: &str = "w-full px-4 py-3 rounded-xl border text-center font-jp text-base font-medium transition-colors";
-
-/// A number in `0..n`.
-fn random_below(n: usize) -> usize {
-    (js_sys::Math::random() * n as f64) as usize % n
-}
 
 /// Asks one gap at a time from points of the chosen level, weaker points
 /// more often. Answers count toward each point's score, today's reviews and

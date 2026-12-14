@@ -6,15 +6,11 @@ use leptos::task::spawn_local;
 use sabi_core::kanji::{self, Kanji, KanjiAsk, KanjiQuestion, YourKanji};
 use sabi_core::srs::Rating;
 
+use crate::services::random::random_below;
 use crate::services::{clock, dictionary};
 use crate::state::use_app_state;
 
 const OPTION: &str = "w-full text-left px-4 py-3 rounded-xl border text-sm font-medium transition-colors";
-
-/// A number in `0..n`.
-fn random_below(n: usize) -> usize {
-    (js_sys::Math::random() * n as f64) as usize % n
-}
 
 #[derive(Clone, PartialEq)]
 enum Load {

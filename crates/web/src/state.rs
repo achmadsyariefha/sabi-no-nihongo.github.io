@@ -347,6 +347,12 @@ impl AppState {
         self.record_quiz_answer(history::form_event_id(form), correct);
     }
 
+    /// The same for a listening answer (Phase 33) about a word's id or a
+    /// grammar point's tag.
+    pub fn record_listening_answer(self, key: &str, correct: bool) {
+        self.record_quiz_answer(history::listening_event_id(key), correct);
+    }
+
     fn record_quiz_answer(self, id: String, correct: bool) {
         let day = self.today.get_untracked();
         self.review_log.update(|log| activity::record_review(log, day));

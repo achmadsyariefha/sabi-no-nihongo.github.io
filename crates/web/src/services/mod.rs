@@ -5,6 +5,7 @@ pub mod dictionary;
 pub mod files;
 pub mod ids;
 pub mod notify;
+pub mod random;
 pub mod reminders;
 pub mod speech;
 pub mod storage;

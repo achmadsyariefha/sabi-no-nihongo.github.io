@@ -63,6 +63,10 @@ pub fn stop() {
 /// Speaks `text` in Japanese with the chosen voice and speed. `on_end`
 /// runs once when speech finishes, fails, or isn't available.
 pub fn speak(text: &str, on_end: impl FnOnce() + 'static) {
+    speak_at(text, RATE.with(Cell::get), on_end);
+}
+
+fn speak_at(text: &str, rate: f32, on_end: impl FnOnce() + 'static) {
     type Once = Option<Box<dyn FnOnce()>>;
     let done: Rc<Cell<Once>> = Rc::new(Cell::new(Some(Box::new(on_end))));
     let finish = {
@@ -81,7 +85,7 @@ pub fn speak(text: &str, on_end: impl FnOnce() + 'static) {
         return finish();
     };
     utterance.set_lang("ja-JP");
-    utterance.set_rate(RATE.with(Cell::get));
+    utterance.set_rate(rate);
 
     let wanted = VOICE.with(|v| v.borrow().clone());
     let voices = all_japanese();
@@ -104,4 +108,9 @@ pub fn speak(text: &str, on_end: impl FnOnce() + 'static) {
 /// Speaks `text` without waiting for the end.
 pub fn say(text: &str) {
     speak(text, || {});
+}
+
+/// Speaks `text` well below the chosen speed, to catch every sound.
+pub fn say_slowly(text: &str) {
+    speak_at(text, RATE.with(Cell::get) * 0.6, || {});
 }
