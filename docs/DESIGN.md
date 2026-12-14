@@ -685,7 +685,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Checking | A test conjugates every covered word in the shipped dictionary and undoes each form with the separate `deinflect` rules; irregular classes have their own tests |
 | Your words | Matched to the dictionary by spelling and reading, then shared meaning (帰る and 変える, or the two いる). Nothing is stored: forms are worked out when shown |
 | Left out | "Want", "can", passive, causative, "let's" and command for a short list of verbs nobody does on purpose (分かる, できる, ある…). Other forms that are correct but rarely said are still shown |
-| Quiz | Types a named form; basic forms (polite, negative, past, negative past, て) or all. Accepts kana, romaji or the written form, and ではない for じゃない. No change to schedules; answers were for the session only until §39 |
+| Quiz | Types a named form; basic forms (plain and polite negative, past and negative past, polite, て) or all. Accepts kana, romaji or the written form, ではない for じゃない, and 〜ありません(でした) for an adjective's 〜ないです, 〜なかったです. No change to schedules; answers were for the session only until §39 |
 
 ## 36. Grammar quiz (Phase 29)
 
