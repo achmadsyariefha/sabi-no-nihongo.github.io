@@ -14,6 +14,7 @@ use crate::components::grammar_study::GrammarStudy;
 use crate::components::icon::{Icon, IconName};
 use crate::components::kanji_study::KanjiStudy;
 use crate::components::list_picker::ListNameInput;
+use crate::components::listening_study::ListeningStudy;
 use crate::components::study_overview::StudyOverview;
 use crate::services::dictionary;
 use crate::state::use_app_state;
@@ -351,8 +352,8 @@ fn JlptWords() -> impl IntoView {
 }
 
 /// The Study page: JLPT words by level (Phase 14), your kanji (Phase 17),
-/// grammar notes (Phase 27) and word forms (Phase 28), with an overview of
-/// them all (Phase 30). Opens on the part you were last on.
+/// grammar notes (Phase 27), word forms (Phase 28) and listening (Phase 33),
+/// with an overview of them all (Phase 30). Opens on the part you were last on.
 #[component]
 pub fn StudyPage() -> impl IntoView {
     let state = use_app_state();
@@ -382,6 +383,7 @@ pub fn StudyPage() -> impl IntoView {
                             StudyTab::Kanji => "Your kanji",
                             StudyTab::Grammar => "Grammar notes",
                             StudyTab::Forms => "Word forms",
+                            StudyTab::Listening => "Listening",
                         }}
                     </h1>
                 </div>
@@ -391,6 +393,7 @@ pub fn StudyPage() -> impl IntoView {
                     {tab(StudyTab::Kanji, "Kanji")}
                     {tab(StudyTab::Grammar, "Grammar")}
                     {tab(StudyTab::Forms, "Forms")}
+                    {tab(StudyTab::Listening, "Listening")}
                 </div>
             </div>
             {move || match view.get() {
@@ -399,6 +402,7 @@ pub fn StudyPage() -> impl IntoView {
                 StudyTab::Kanji => view! { <KanjiStudy /> }.into_any(),
                 StudyTab::Grammar => view! { <GrammarStudy /> }.into_any(),
                 StudyTab::Forms => view! { <FormsStudy /> }.into_any(),
+                StudyTab::Listening => view! { <ListeningStudy /> }.into_any(),
             }}
         </div>
     }

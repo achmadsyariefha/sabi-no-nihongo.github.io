@@ -16,17 +16,13 @@ use crate::components::icon::{Icon, IconName};
 use crate::components::jlpt_badge::JlptBadge;
 use crate::components::quiz_card::QuizCard;
 use crate::components::review_stats::ReviewStatsPanel;
+use crate::services::random::random_below;
 use crate::services::base::app_href;
 use crate::services::{clock, dictionary, speech};
 use crate::state::use_app_state;
 
 const TOOL_BTN: &str = "p-2 rounded-xl bg-white dark:bg-dim-800 border border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-700 transition-colors";
 const NAV_BTN: &str = "px-4 py-2.5 rounded-xl bg-white dark:bg-dim-800 border border-zinc-200 dark:border-dim-700 text-xs font-bold text-zinc-700 dark:text-dim-300 disabled:opacity-40 hover:bg-zinc-50 dark:hover:bg-dim-700 flex items-center gap-1.5";
-
-/// A number in `0..n`.
-fn random_below(n: usize) -> usize {
-    (js_sys::Math::random() * n as f64) as usize % n
-}
 
 fn short_label(mode: QuizMode) -> &'static str {
     match mode {

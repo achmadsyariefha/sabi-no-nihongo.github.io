@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use sabi_core::settings::StudyTab;
-use sabi_core::{conjugate, grammar_quiz, jlpt, kanji};
+use sabi_core::{conjugate, grammar_quiz, jlpt, kanji, listening};
 
 use crate::components::icon::{Icon, IconName};
 use crate::services::base::app_href;
@@ -102,6 +102,16 @@ pub fn StudyOverview() -> impl IntoView {
             weak => Summary::new(format!("{weak} forms to practise"), true, detail),
         }
     });
+    let heard = Memo::new(move |_| {
+        let scores = state.history.with(|h| listening::scores(h));
+        let (weak, good) = state.entries.with(|e| listening::tally(&scores, e));
+        let detail = format!("{good} going well.");
+        match weak {
+            0 if good == 0 => Summary::new("Not tried yet", false, "Hear a word or a sentence, then say what it was."),
+            0 => Summary::new("Nothing to hear again", false, detail),
+            n => Summary::new(format!("{n} to hear again"), true, detail),
+        }
+    });
     // (level, words, in journal) for each level; empty until they load.
     let levels = Memo::new(move |_| {
         state.jlpt.with(|j| {
@@ -124,7 +134,8 @@ pub fn StudyOverview() -> impl IntoView {
     };
     let card = move |tab: StudyTab, title: &'static str, summary: Memo<Summary>| {
         view! {
-            <li>
+            // The fifth card takes the whole last row.
+            <li class="sm:last:col-span-2">
                 <button type="button" class=CARD on:click=move |_| go(tab)>
                     <CardText title summary />
                 </button>
@@ -143,6 +154,7 @@ pub fn StudyOverview() -> impl IntoView {
                 {card(StudyTab::Kanji, "Kanji", kanji)}
                 {card(StudyTab::Grammar, "Grammar", grammar)}
                 {card(StudyTab::Forms, "Word forms", forms)}
+                {card(StudyTab::Listening, "Listening", heard)}
             </ul>
             <button type="button" class=CARD on:click=move |_| go(StudyTab::Words)>
                 <CardTitle title="JLPT words" />

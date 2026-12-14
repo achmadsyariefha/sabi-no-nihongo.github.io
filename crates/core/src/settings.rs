@@ -58,6 +58,7 @@ pub enum StudyTab {
     Kanji,
     Grammar,
     Forms,
+    Listening,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

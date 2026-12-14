@@ -11,6 +11,7 @@ use sabi_core::dict::search_key;
 use sabi_core::score::Score;
 
 use crate::components::icon::{Icon, IconName};
+use crate::services::random::random_below;
 use crate::services::{dictionary, speech};
 use crate::state::use_app_state;
 
@@ -18,11 +19,6 @@ use crate::state::use_app_state;
 const PAGE: usize = 30;
 const INPUT: &str = "w-full border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 text-sm focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800";
 const NOTE: &str = "py-12 text-center text-sm text-zinc-500 dark:text-dim-400";
-
-/// A number in `0..n`.
-fn random_below(n: usize) -> usize {
-    (js_sys::Math::random() * n as f64) as usize % n
-}
 
 #[derive(Clone, PartialEq)]
 enum Load {

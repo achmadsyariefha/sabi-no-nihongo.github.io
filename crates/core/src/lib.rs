@@ -18,6 +18,7 @@ pub mod grammar_quiz;
 pub mod history;
 pub mod import;
 pub mod kanji;
+pub mod listening;
 pub mod lists;
 pub mod model;
 pub mod proverbs;

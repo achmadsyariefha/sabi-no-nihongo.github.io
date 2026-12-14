@@ -55,11 +55,29 @@ pub fn form_event_id(form: Form) -> String {
     format!("{FORM_PREFIX}{}", form.id())
 }
 
+/// Ids of listening answers (Phase 33) start with this, then the word's id
+/// or the grammar point's tag. Apart from word answers, as hearing a word is
+/// a different skill from knowing it.
+pub const LISTEN_PREFIX: &str = "listen:";
+
+pub fn listening_event_id(key: &str) -> String {
+    format!("{LISTEN_PREFIX}{key}")
+}
+
 impl ReviewEvent {
-    /// Whether this is an answer about a saved word, not a quiz on kanji,
-    /// grammar or word forms.
+    /// Whether this is an answer about a saved word, not from the kanji,
+    /// grammar, word forms or listening quizzes.
     pub fn is_word(&self) -> bool {
-        !self.is_kanji() && !crate::grammar::is_grammar_tag(&self.id) && !self.id.starts_with(FORM_PREFIX)
+        !self.is_kanji()
+            && !crate::grammar::is_grammar_tag(&self.id)
+            && !self.id.starts_with(FORM_PREFIX)
+            && !self.id.starts_with(LISTEN_PREFIX)
+    }
+
+    /// What was heard, if this is a listening answer: a word's id or a
+    /// grammar point's tag.
+    pub fn listening(&self) -> Option<&str> {
+        self.id.strip_prefix(LISTEN_PREFIX)
     }
 
     /// The word form this answer was about, if this version knows it.
@@ -151,11 +169,13 @@ pub struct ReviewStats {
     pub mature: usize,
     /// Quiz answers on kanji (Phase 24; a missed `id` is the kanji itself)
     /// grammar (Phase 30; the point's id) and word forms (Phase 32; the
-    /// form's id). The figures above are words
+    /// form's id), and listening (Phase 33; a word's id or a point's tag).
+    /// The figures above are words
     /// only; the streak counts every answer.
     pub kanji: QuizStats,
     pub grammar: QuizStats,
     pub forms: QuizStats,
+    pub listening: QuizStats,
 }
 
 /// Answers in a quiz over the last 30 days.
@@ -226,6 +246,7 @@ impl ReviewStats {
         let mut kanji: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut grammar: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut forms: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+        let mut listening: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut month_start = today;
         for _ in 1..30 {
             month_start = month_start.prev();
@@ -239,6 +260,8 @@ impl ReviewStats {
                 Some((&mut kanji, k.to_string()))
             } else if let Some(p) = e.grammar() {
                 Some((&mut grammar, p.id.to_owned()))
+            } else if let Some(key) = e.listening() {
+                Some((&mut listening, key.to_owned()))
             } else {
                 e.form().map(|f| (&mut forms, f.id().to_owned()))
             };
@@ -292,6 +315,9 @@ impl ReviewStats {
                 Some(_) => learning += 1,
             }
         }
+        let mut listening = QuizStats::new(listening);
+        listening.missed.retain(|m| crate::listening::is_known(&m.id, entries));
+
         // Days with a review here or, through sync, on another device.
         let (streak, best_streak) = streaks(&review_days(log, history, &day_of), today);
 
@@ -309,6 +335,7 @@ impl ReviewStats {
             kanji: QuizStats::new(kanji),
             grammar: QuizStats::new(grammar),
             forms: QuizStats::new(forms),
+            listening,
         }
     }
 }
@@ -359,6 +386,8 @@ mod tests {
             k(10, '食', true),
             ReviewEvent { at: 11 * DAY, id: grammar_event_id("wa"), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: form_event_id(Form::Te), correct: false, mode: QuizMode::Choice },
+            ReviewEvent { at: 11 * DAY, id: listening_event_id("a"), correct: false, mode: QuizMode::Choice },
+            ReviewEvent { at: 11 * DAY, id: listening_event_id("gone"), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: "form:from-the-future".into(), correct: false, mode: QuizMode::Choice },
         ];
         let entries = vec![entry("a")];
@@ -373,6 +402,8 @@ mod tests {
         assert_eq!(missed, [("学", 2, 2), ("校", 1, 2)]);
         assert_eq!((s.grammar.answers, s.grammar.accuracy), (1, Some(0)));
         assert_eq!(s.grammar.missed, [Missed { id: "wa".into(), wrong: 1, total: 1 }]);
+        assert_eq!(s.listening.answers, 2);
+        assert_eq!(s.listening.missed, [Missed { id: "a".into(), wrong: 1, total: 1 }], "deleted words left out");
         assert_eq!((s.forms.answers, s.forms.missed[0].id.as_str()), (1, "te"));
         assert_eq!(s.streak, 4, "kanji and grammar days count toward the streak");
     }
