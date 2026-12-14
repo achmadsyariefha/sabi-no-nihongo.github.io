@@ -12,7 +12,7 @@ use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
 use sabi_core::settings::{Settings, SpeechRate, Theme};
-use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, lists, tags};
+use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, grammar, lists, tags};
 
 use crate::services::{clock, ids, speech, storage, theme};
 use crate::sync::SyncSignals;
@@ -273,6 +273,13 @@ impl AppState {
     /// Puts words in a list, or takes them out. Returns how many changed.
     pub fn set_in_list(self, ids: &BTreeSet<String>, name: &str, on: bool) -> usize {
         self.entries.try_update(|list| lists::set_many(list, ids, name, on, clock::now_ms())).unwrap_or(0)
+    }
+
+    /// Links a word to a grammar point, or unlinks it.
+    pub fn link_grammar(self, word_id: &str, point: &str, on: bool) {
+        self.entries.update(|list| {
+            grammar::set_word(list, word_id, point, on, clock::now_ms());
+        });
     }
 
     /// Marks a flashcard and counts it in today's review log.

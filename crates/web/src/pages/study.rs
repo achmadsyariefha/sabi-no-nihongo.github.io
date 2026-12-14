@@ -8,6 +8,7 @@ use leptos::task::spawn_local;
 use sabi_core::dict::{Word, search_key};
 use sabi_core::{jlpt, lists};
 
+use crate::components::grammar_study::GrammarStudy;
 use crate::components::icon::{Icon, IconName};
 use crate::components::kanji_study::KanjiStudy;
 use crate::components::list_picker::ListNameInput;
@@ -349,9 +350,11 @@ fn JlptWords() -> impl IntoView {
 enum View {
     Words,
     Kanji,
+    Grammar,
 }
 
-/// The Study page: JLPT words by level (Phase 14) and your kanji (Phase 17).
+/// The Study page: JLPT words by level (Phase 14), your kanji (Phase 17) and
+/// grammar notes (Phase 27).
 #[component]
 pub fn StudyPage() -> impl IntoView {
     let view = RwSignal::new(View::Words);
@@ -374,17 +377,23 @@ pub fn StudyPage() -> impl IntoView {
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-wider text-sakura-600 dark:text-sakura-400">"Study"</p>
                     <h1 class="text-2xl font-bold text-zinc-900 dark:text-white">
-                        {move || if view.get() == View::Words { "JLPT words" } else { "Your kanji" }}
+                        {move || match view.get() {
+                            View::Words => "JLPT words",
+                            View::Kanji => "Your kanji",
+                            View::Grammar => "Grammar notes",
+                        }}
                     </h1>
                 </div>
                 <div class="flex gap-2" role="tablist" aria-label="What to study">
                     {tab(View::Words, "JLPT words")}
                     {tab(View::Kanji, "Kanji")}
+                    {tab(View::Grammar, "Grammar")}
                 </div>
             </div>
             {move || match view.get() {
                 View::Words => view! { <JlptWords /> }.into_any(),
                 View::Kanji => view! { <KanjiStudy /> }.into_any(),
+                View::Grammar => view! { <GrammarStudy /> }.into_any(),
             }}
         </div>
     }

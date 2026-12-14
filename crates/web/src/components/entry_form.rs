@@ -6,6 +6,7 @@ use sabi_core::{DailyEntry, EntryDraft};
 
 use crate::components::dict_lookup::DictLookup;
 use crate::components::icon::{Icon, IconName};
+use crate::components::grammar_study::GrammarPicker;
 use crate::components::list_picker::ListPicker;
 use crate::components::tag_picker::TagPicker;
 use crate::state::use_app_state;
@@ -222,6 +223,11 @@ pub fn EntryForm(
             <div>
                 <p class=LABEL>"Lists"</p>
                 <ListPicker draft />
+            </div>
+
+            <div>
+                <p class=LABEL>"Grammar"</p>
+                <GrammarPicker draft />
             </div>
 
             <label class="flex items-center gap-3 cursor-pointer select-none">
