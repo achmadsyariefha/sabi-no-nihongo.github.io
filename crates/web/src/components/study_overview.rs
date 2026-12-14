@@ -90,10 +90,16 @@ pub fn StudyOverview() -> impl IntoView {
             return s;
         }
         let n = dictionary::loaded().map_or(0, |d| state.entries.with(|e| conjugate::your_words(e, &d).len()));
-        match n {
-            0 => Summary::new("No verbs or adjectives yet", false, "Save one, such as 食べる, to see its forms."),
-            1 => Summary::new("1 word", false, "Practise its forms with the quiz."),
-            n => Summary::new(format!("{n} words"), false, "Practise their forms with the quiz."),
+        let words = if n == 1 { "1 word".to_owned() } else { format!("{n} words") };
+        let scores = state.history.with(|h| conjugate::scores(h));
+        let weak = scores.values().filter(|s| s.is_weak()).count();
+        let detail = format!("{} going well, across {words}.", scores.len() - weak);
+        match weak {
+            _ if n == 0 => Summary::new("No verbs or adjectives yet", false, "Save one, such as 食べる, to see its forms."),
+            0 if scores.is_empty() => Summary::new(words, false, "Practise the forms with the quiz."),
+            0 => Summary::new("Nothing to practise", false, detail),
+            1 => Summary::new("1 form to practise", true, detail),
+            weak => Summary::new(format!("{weak} forms to practise"), true, detail),
         }
     });
     // (level, words, in journal) for each level; empty until they load.

@@ -198,11 +198,17 @@ pub fn ReviewStatsPanel() -> impl IntoView {
         }
     };
 
-    // Quiz answers, kept apart from the word figures (Phases 24 and 30).
+    // Quiz answers, kept apart from the word figures (Phases 24, 30 and 32).
     let kanji = move || quiz_tile("Kanji quiz (30 days)", stats.with(|s| s.kanji.clone()), str::to_owned);
     let grammar = move || {
         quiz_tile("Grammar quiz (30 days)", stats.with(|s| s.grammar.clone()), |id| {
             sabi_core::grammar::point(id).map_or(id, |p| p.title).to_owned()
+        })
+    };
+
+    let forms = move || {
+        quiz_tile("Word forms quiz (30 days)", stats.with(|s| s.forms.clone()), |id| {
+            sabi_core::conjugate::Form::from_id(id).map_or(id, |f| f.label()).to_owned()
         })
     };
 
@@ -257,6 +263,7 @@ pub fn ReviewStatsPanel() -> impl IntoView {
             {missed}
             {kanji}
             {grammar}
+            {forms}
         </section>
     }
 }

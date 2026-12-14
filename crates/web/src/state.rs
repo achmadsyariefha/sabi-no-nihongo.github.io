@@ -6,6 +6,7 @@ use std::time::Duration;
 use leptos::prelude::*;
 use sabi_core::activity::{self, DayCounts};
 use sabi_core::backup::{self, Extras, Restored};
+use sabi_core::conjugate::Form;
 use sabi_core::history::{self, ReviewEvent};
 use sabi_core::quiz::QuizMode;
 use sabi_core::review::{Mark, ReviewSession};
@@ -339,6 +340,11 @@ impl AppState {
     /// The same for a grammar quiz answer (Phase 29).
     pub fn record_grammar_answer(self, point: &str, correct: bool) {
         self.record_quiz_answer(history::grammar_event_id(point), correct);
+    }
+
+    /// The same for a word form quiz answer (Phase 32).
+    pub fn record_form_answer(self, form: Form, correct: bool) {
+        self.record_quiz_answer(history::form_event_id(form), correct);
     }
 
     fn record_quiz_answer(self, id: String, correct: bool) {
