@@ -79,6 +79,8 @@ pub struct Settings {
     pub fill_blank_typed: bool,
     /// The Study page opens where you left it.
     pub study_tab: StudyTab,
+    /// Grammar points to list and quiz (Phase 31); `None` for every level.
+    pub grammar_level: Option<u8>,
 }
 
 impl Theme {
@@ -114,7 +116,7 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview"}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null}"#
         );
     }
 

@@ -374,6 +374,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **28 — Word forms** | Conjugations of your saved verbs and adjectives on the Study page, with a quiz (see §35) |
 | **29 — Grammar quiz** | Fill-the-gap questions on the grammar points, with a score for each (see §36) |
 | **30 — Study overview** | What needs work in each part of the Study page, the last tab remembered, grammar in Your progress (see §37) |
+| **31 — More grammar points** | 30 more points at about N4, and a level choice for the list and quiz (see §38) |
 
 ---
 
@@ -665,7 +666,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| Content | 30 points in `core::grammar::POINTS`, written for this app and built into it: title, meaning, rough level, pattern, explanation and at least two examples with kana readings. A test checks ids, completeness and that readings fit their sentences |
+| Content | 30 points (60 since §38) in `core::grammar::POINTS`, written for this app and built into it: title, meaning, rough level, pattern, explanation and at least two examples with kana readings. A test checks ids, completeness and that readings fit their sentences |
 | Links | A word's points are tags named `grammar:<id>`, like lists (§32): they sync, back up and import with the word, with no server change. Ids are permanent; links to points a version doesn't know are kept but not shown |
 | Hiding | `tags::is_special` covers both list and grammar tags, which stay out of the tag row, the tag picker, saved custom tags and card tag chips. Versions before Phase 27 show them as ordinary tags |
 | Study | **Grammar** view: search, **With my words**, and per point its linked words (with their example sentence) and a search to link more |
@@ -685,10 +686,10 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| Questions | `core::grammar_quiz::GAPS`: a gap and three wrong choices for each of the 60 examples, written by hand, because a random particle is often right too (今日が寒い). A wrong choice either breaks the sentence or doesn't say what its English says. A test checks that each gap filled in is the example itself |
+| Questions | `core::grammar_quiz::GAPS`: a gap and three wrong choices for each example, written by hand, because a random particle is often right too (今日が寒い). A wrong choice either breaks the sentence or doesn't say what its English says. A test checks that each gap filled in is the example itself |
 | Answers | Review history events with the id `grammar:<point>`, like kanji answers (§31): they sync, back up, and count toward the streak and reviews per day, with no server change. `ReviewEvent::is_word` keeps both out of word accuracy. Versions before Phase 29 count them in their word accuracy |
 | Score | Worked out from the history: right answers among the last 5 per point. Under 80% is **To reread** |
-| Order | Random, weighted from 6 (nothing right lately, or not tried) to 1 (five right of five); never the same point twice in a row. No schedule: 30 points don't need one |
+| Order | Random, weighted from 6 (nothing right lately, or not tried) to 1 (five right of five); never the same point twice in a row. No schedule: so few points don't need one |
 
 ## 37. Study overview (Phase 30)
 
@@ -698,6 +699,14 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Last tab | `Settings::study_tab`, on this device like the other settings; first time, Overview |
 | Your progress | Grammar quiz answers of the last 30 days get a tile like kanji (§31): share right and points missed most. Both come from `history::QuizStats` |
 
-## 38. Open questions
+## 38. More grammar points (Phase 31)
+
+| Concern | Choice |
+|---|---|
+| Content | 30 more points at about N4 (passive, causative, conditionals, giving and receiving, guesses, reasons and so on), each with two examples and their quiz gaps, held to the same tests as the first 30 |
+| Level | `Settings::grammar_level`: all, N5 or N4, on this device. It narrows the list and the quiz, so new N4 points don't turn up in a beginner's quiz. The overview and Your progress count every point |
+| Older versions | Links and answers for points a version doesn't know are kept but not shown, as planned in §34 |
+
+## 39. Open questions
 
 None blocking. Decisions are recorded in §1.1.

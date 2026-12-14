@@ -198,6 +198,15 @@ impl AppState {
         self.settings.update(|s| s.study_tab = tab);
     }
 
+    /// The grammar level chosen, if any.
+    pub fn grammar_level(self) -> Option<u8> {
+        self.settings.with(|s| s.grammar_level).filter(|l| grammar::LEVELS.contains(l))
+    }
+
+    pub fn set_grammar_level(self, level: Option<u8>) {
+        self.settings.update(|s| s.grammar_level = level);
+    }
+
     pub fn set_reminder(self, reminder: sabi_core::reminder::ReminderSettings) {
         self.settings.update(|s| s.reminder = reminder);
         crate::services::reminders::rearm(self);

@@ -17,8 +17,9 @@ fn random_below(n: usize) -> usize {
     (js_sys::Math::random() * n as f64) as usize % n
 }
 
-/// Asks one gap at a time, weaker points more often. Answers count toward
-/// each point's score, today's reviews and the streak.
+/// Asks one gap at a time from points of the chosen level, weaker points
+/// more often. Answers count toward each point's score, today's reviews and
+/// the streak.
 #[component]
 pub fn GrammarQuiz(scores: Memo<BTreeMap<&'static str, Score>>) -> impl IntoView {
     let state = use_app_state();
@@ -27,12 +28,15 @@ pub fn GrammarQuiz(scores: Memo<BTreeMap<&'static str, Score>>) -> impl IntoView
     let score = RwSignal::new((0u32, 0u32));
     let no_speech = !speech::is_supported();
 
-    let next = move || {
+    let next = move |level: Option<u8>| {
         let last = question.with_untracked(|q| q.as_ref().map(|q| q.point.id));
         picked.set(None);
-        question.set(scores.with_untracked(|s| grammar_quiz::question(s, last, random_below)));
+        question.set(scores.with_untracked(|s| grammar_quiz::question(s, last, level, random_below)));
     };
-    next();
+    // A first question, and a new one when the level changes.
+    let level = Memo::new(move |_| state.grammar_level());
+    // `get`, not `track`: a memo that is never read never notices changes.
+    Effect::new(move |_| next(level.get()));
     let pick = move |i: usize| {
         if picked.get_untracked().is_some() {
             return;
@@ -116,7 +120,7 @@ pub fn GrammarQuiz(scores: Memo<BTreeMap<&'static str, Score>>) -> impl IntoView
                                             <button
                                                 type="button"
                                                 class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold"
-                                                on:click=move |_| next()
+                                                on:click=move |_| next(level.get_untracked())
                                             >
                                                 "Next"
                                             </button>

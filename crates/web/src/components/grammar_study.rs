@@ -46,8 +46,10 @@ pub fn GrammarStudy() -> impl IntoView {
     let count_of = move |id: &str| POINTS.iter().position(|p| p.id == id).map_or(0, |i| counts.with(|c| c[i]));
     let shown = Memo::new(move |_| {
         let which = which.get();
+        let level = state.grammar_level();
         grammar::search(&query.get())
             .into_iter()
+            .filter(|p| level.is_none_or(|l| p.level == l))
             .filter(|p| match which {
                 Which::All => true,
                 Which::Mine => count_of(p.id) > 0,
@@ -56,6 +58,30 @@ pub fn GrammarStudy() -> impl IntoView {
             .map(|p| p.id)
             .collect::<Vec<_>>()
     });
+    // Neither a search nor a level narrows the list.
+    let unfiltered = move || query.with(|q| q.trim().is_empty()) && state.grammar_level().is_none();
+    let level = move |value: Option<u8>, label: String| {
+        let on = move || state.grammar_level() == value;
+        view! {
+            <button
+                type="button"
+                class=move || {
+                    format!(
+                        "{CHIP} {}",
+                        if on() {
+                            "bg-zinc-900 dark:bg-white border-zinc-900 dark:border-white text-white dark:text-dim-900"
+                        } else {
+                            "bg-white dark:bg-dim-900 border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:border-zinc-400"
+                        },
+                    )
+                }
+                aria-pressed=move || on().to_string()
+                on:click=move |_| state.set_grammar_level(value)
+            >
+                {label}
+            </button>
+        }
+    };
     let filter = move |value: Which, label: &'static str| {
         view! {
             <button
@@ -82,7 +108,7 @@ pub fn GrammarStudy() -> impl IntoView {
         <div class="space-y-5">
             <div class="flex items-center justify-between gap-3">
                 <p class="text-sm text-zinc-500 dark:text-dim-400">
-                    {POINTS.len()} " beginner points with examples. Open one to link words from your journal that show it."
+                    {POINTS.len()} " points with examples. Open one to link words from your journal that show it."
                 </p>
                 <button
                     type="button"
@@ -100,6 +126,10 @@ pub fn GrammarStudy() -> impl IntoView {
                 >
                     {move || if quizzing.get() { "Stop quiz" } else { "Quiz me" }}
                 </button>
+            </div>
+            <div class="flex gap-2" role="group" aria-label="Level">
+                {level(None, "All levels".to_owned())}
+                {grammar::LEVELS.map(|l| level(Some(l), jlpt::label(l).to_string())).to_vec()}
             </div>
             <Show when=move || quizzing.get()>
                 <GrammarQuiz scores />
@@ -130,10 +160,10 @@ pub fn GrammarStudy() -> impl IntoView {
                         <p class="py-12 text-center text-sm text-zinc-500 dark:text-dim-400">
                             {move || {
                                 match which.get() {
-                                    Which::Mine if query.with(|q| q.trim().is_empty()) => {
+                                    Which::Mine if unfiltered() => {
                                         "You haven't linked any words yet. Open a point and add some."
                                     }
-                                    Which::Weak if query.with(|q| q.trim().is_empty()) => {
+                                    Which::Weak if unfiltered() => {
                                         "Nothing to reread. Points you get wrong in the quiz show up here."
                                     }
                                     _ => "No grammar points match.",
@@ -396,16 +426,22 @@ pub fn GrammarPicker(draft: RwSignal<EntryDraft>) -> impl IntoView {
                 }
             >
                 <option value="">"Link a grammar point this word shows…"</option>
-                {POINTS
-                    .iter()
-                    .map(|p| {
-                        view! {
-                            <option value=p.id disabled=move || linked.with(|l| l.contains(&p.id))>
-                                {format!("{} — {}", p.title, p.meaning)}
-                            </option>
-                        }
+                {grammar::LEVELS
+                    .map(|level| {
+                        let options = POINTS
+                            .iter()
+                            .filter(|p| p.level == level)
+                            .map(|p| {
+                                view! {
+                                    <option value=p.id disabled=move || linked.with(|l| l.contains(&p.id))>
+                                        {format!("{} — {}", p.title, p.meaning)}
+                                    </option>
+                                }
+                            })
+                            .collect_view();
+                        view! { <optgroup label=jlpt::label(level)>{options}</optgroup> }
                     })
-                    .collect_view()}
+                    .to_vec()}
             </select>
         </div>
     }
