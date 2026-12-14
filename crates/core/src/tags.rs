@@ -90,10 +90,16 @@ pub fn normalize_all<S: AsRef<str>>(tags: &[S]) -> Vec<String> {
     out
 }
 
-/// Tags in `tags` that are neither presets, word lists (Phase 25) nor
+/// Whether a tag stands for a word list (Phase 25) or a grammar link
+/// (Phase 27) rather than being a tag to show.
+pub fn is_special(tag: &str) -> bool {
+    crate::lists::is_list_tag(tag) || crate::grammar::is_grammar_tag(tag)
+}
+
+/// Tags in `tags` that are neither presets, lists, grammar links nor
 /// already saved as custom tags.
 pub fn new_custom_tags(tags: &[String], saved: &[String]) -> Vec<String> {
-    tags.iter().filter(|t| !is_preset(t) && !crate::lists::is_list_tag(t) && !saved.contains(t)).cloned().collect()
+    tags.iter().filter(|t| !is_preset(t) && !is_special(t) && !saved.contains(t)).cloned().collect()
 }
 
 #[cfg(test)]

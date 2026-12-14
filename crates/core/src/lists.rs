@@ -29,9 +29,9 @@ pub fn is_list_tag(tag: &str) -> bool {
     tag.starts_with(PREFIX)
 }
 
-/// Tags that are not list tags.
+/// Tags that are neither lists nor grammar links (Phase 27).
 pub fn plain_tags(tags: &[String]) -> impl Iterator<Item = &String> {
-    tags.iter().filter(|t| !is_list_tag(t))
+    tags.iter().filter(|t| !crate::tags::is_special(t))
 }
 
 /// The lists `entry` is in, in tag order.
@@ -79,7 +79,7 @@ pub fn clean_name(name: &str) -> Option<String> {
 }
 
 /// Marks `entry` as edited, so sync sends it and lists redraw it.
-fn touch(entry: &mut DailyEntry, now: i64) {
+pub(crate) fn touch(entry: &mut DailyEntry, now: i64) {
     entry.updated_at = now.max(entry.updated_at + 1);
 }
 

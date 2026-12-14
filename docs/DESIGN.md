@@ -370,6 +370,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **24 — Kanji in Your progress** | Kanji quiz answers go in the review history as `kanji:<kanji>` and are counted apart (`ReviewStats.kanji_*`, `LongStats.kanji`) (see §31) |
 | **25 — Word lists** | Named lists kept as `list:<name>` tags (`core::lists`): pick in the word form, filter and export in the Vault, review one list (see §32) |
 | **26 — Manage word lists** | Rename, merge and delete lists, add many words at once in the Vault, and file added JLPT words into a list (see §33) |
+| **27 — Grammar notes** | 30 built-in beginner grammar points on the Study page, with your words linked to them (see §34) |
 
 ---
 
@@ -657,6 +658,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Review | `ReviewSession.list` follows a rename and is cleared by a delete on the same device |
 | Study | An optional list name; JLPT words added while it is filled in go into that list. They no longer get the default "Favorite" tag, since they aren't starred |
 
-## 34. Open questions
+## 34. Grammar notes (Phase 27)
+
+| Concern | Choice |
+|---|---|
+| Content | 30 points in `core::grammar::POINTS`, written for this app and built into it: title, meaning, rough level, pattern, explanation and at least two examples with kana readings. A test checks ids, completeness and that readings fit their sentences |
+| Links | A word's points are tags named `grammar:<id>`, like lists (§32): they sync, back up and import with the word, with no server change. Ids are permanent; links to points a version doesn't know are kept but not shown |
+| Hiding | `tags::is_special` covers both list and grammar tags, which stay out of the tag row, the tag picker, saved custom tags and card tag chips. Versions before Phase 27 show them as ordinary tags |
+| Study | **Grammar** view: search, **With my words**, and per point its linked words (with their example sentence) and a search to link more |
+| Word form | A **Grammar** choice; cards show linked points as their own chips |
+
+## 35. Open questions
 
 None blocking. Decisions are recorded in §1.1.
