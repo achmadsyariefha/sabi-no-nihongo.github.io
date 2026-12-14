@@ -369,6 +369,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **23 — Hints for typed answers** | **Hint** in Type reading and typed Fill blank: first kana, then length (`quiz::hint`); a hinted right answer in Due is `Rating::Hard` (see §30) |
 | **24 — Kanji in Your progress** | Kanji quiz answers go in the review history as `kanji:<kanji>` and are counted apart (`ReviewStats.kanji_*`, `LongStats.kanji`) (see §31) |
 | **25 — Word lists** | Named lists kept as `list:<name>` tags (`core::lists`): pick in the word form, filter and export in the Vault, review one list (see §32) |
+| **26 — Manage word lists** | Rename, merge and delete lists, add many words at once in the Vault, and file added JLPT words into a list (see §33) |
 
 ---
 
@@ -645,6 +646,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Export | `backup::to_json` of the list's words with no schedule or history, saved as `sabi-list-<name>.json` (`lists::file_slug`); importing it adds the words with their lists |
 | Review | `ReviewSession.list`, kept from day to day like the level; a **List** choice beside **JLPT**; an empty deck offers **Review all words** |
 
-## 33. Open questions
+## 33. Managing word lists (Phase 26)
+
+| Concern | Choice |
+|---|---|
+| Rename | `lists::rename` swaps the `list:<name>` tag on every word in the list; if the new name exists the lists merge, and the Vault asks first |
+| Delete | `lists::delete` takes the tag off every word; the words stay |
+| Many words | **Select words** in the Vault turns each card into a checkbox; `lists::set_many` adds to a list or takes out of the chosen one. The selection survives filter changes and counts only words that still exist |
+| Sync | Only words that change get a new `updated_at`, always later than the old one, so they sync like any edit and no server change is needed |
+| Review | `ReviewSession.list` follows a rename and is cleared by a delete on the same device |
+| Study | An optional list name; JLPT words added while it is filled in go into that list. They no longer get the default "Favorite" tag, since they aren't starred |
+
+## 34. Open questions
 
 None blocking. Decisions are recorded in §1.1.

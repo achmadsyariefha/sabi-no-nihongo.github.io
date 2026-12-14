@@ -1,5 +1,6 @@
 //! App-wide reactive state, provided once via context.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use leptos::prelude::*;
@@ -11,7 +12,7 @@ use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
 use sabi_core::settings::{Settings, SpeechRate, Theme};
-use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, tags};
+use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, lists, tags};
 
 use crate::services::{clock, ids, speech, storage, theme};
 use crate::sync::SyncSignals;
@@ -245,6 +246,33 @@ impl AppState {
                 e.updated_at = clock::now_ms();
             }
         });
+    }
+
+    /// Renames a word list, or merges it into `to` if that exists. A Review
+    /// page set to the old name follows it.
+    pub fn rename_list(self, from: &str, to: &str) {
+        let Some(to) = lists::clean_name(to) else { return };
+        self.entries.update(|list| {
+            lists::rename(list, from, &to, clock::now_ms());
+        });
+        if self.review.with_untracked(|r| r.list.as_deref() == Some(from)) {
+            self.review.update(|r| r.set_list(Some(to)));
+        }
+    }
+
+    /// Deletes a word list; its words stay.
+    pub fn delete_list(self, name: &str) {
+        self.entries.update(|list| {
+            lists::delete(list, name, clock::now_ms());
+        });
+        if self.review.with_untracked(|r| r.list.as_deref() == Some(name)) {
+            self.review.update(|r| r.set_list(None));
+        }
+    }
+
+    /// Puts words in a list, or takes them out. Returns how many changed.
+    pub fn set_in_list(self, ids: &BTreeSet<String>, name: &str, on: bool) -> usize {
+        self.entries.try_update(|list| lists::set_many(list, ids, name, on, clock::now_ms())).unwrap_or(0)
     }
 
     /// Marks a flashcard and counts it in today's review log.

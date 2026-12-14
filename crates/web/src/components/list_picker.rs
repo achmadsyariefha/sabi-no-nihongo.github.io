@@ -97,3 +97,33 @@ pub fn ListPicker(draft: RwSignal<EntryDraft>) -> impl IntoView {
         </div>
     }
 }
+
+/// A text box for a list name that suggests your existing lists.
+#[component]
+pub fn ListNameInput(
+    value: RwSignal<String>,
+    /// Unique element id for the suggestions.
+    id: &'static str,
+    label: &'static str,
+    placeholder: &'static str,
+) -> impl IntoView {
+    let state = use_app_state();
+    let names = Memo::new(move |_| state.entries.with(|e| lists::counts(e)).into_iter().map(|(n, _)| n).collect::<Vec<_>>());
+    view! {
+        <input
+            type="text"
+            list=id
+            maxlength=lists::MAX_NAME.to_string()
+            class="flex-1 min-w-[10rem] rounded-xl border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-950 px-3 py-1.5 text-sm text-zinc-900 dark:text-dim-100 focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800"
+            placeholder=placeholder
+            aria-label=label
+            prop:value=move || value.get()
+            on:input=move |ev| value.set(event_target_value(&ev))
+        />
+        <datalist id=id>
+            <For each=move || names.get() key=|n| n.clone() let:name>
+                <option value=name></option>
+            </For>
+        </datalist>
+    }
+}

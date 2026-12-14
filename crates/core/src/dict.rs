@@ -61,7 +61,9 @@ impl Word {
             reading: self.reading().to_owned(),
             romaji: crate::romaji::to_romaji(self.reading()),
             translation: self.meaning(),
+            // Not starred, so without the default "Favorite" tag either.
             is_favorite: false,
+            tags: Vec::new(),
             ..Default::default()
         }
     }

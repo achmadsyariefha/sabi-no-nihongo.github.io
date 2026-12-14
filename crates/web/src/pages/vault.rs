@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+
+use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
@@ -10,6 +13,7 @@ use sabi_core::vault::{VaultFilter, tag_counts};
 use crate::components::empty_state::EmptyState;
 use crate::components::entry_card::EntryCard;
 use crate::components::icon::{Icon, IconName};
+use crate::components::list_picker::ListNameInput;
 use crate::services::base::app_href;
 use crate::services::{clock, files};
 use crate::state::use_app_state;
@@ -17,6 +21,12 @@ use crate::state::use_app_state;
 const CHIP: &str = "shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
 const CHIP_ON: &str = "bg-zinc-900 dark:bg-white border-zinc-900 dark:border-white text-white dark:text-dim-900";
 const CHIP_OFF: &str = "bg-white dark:bg-dim-900 border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:border-zinc-400";
+
+const BAR_BTN: &str = "inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-dim-900 border border-zinc-200 dark:border-dim-700 font-semibold text-zinc-700 dark:text-dim-200 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40 disabled:cursor-not-allowed";
+
+fn words(n: usize) -> String {
+    format!("{n} word{}", if n == 1 { "" } else { "s" })
+}
 
 fn chip(active: bool) -> String {
     format!("{CHIP} {}", if active { CHIP_ON } else { CHIP_OFF })
@@ -43,6 +53,62 @@ pub fn VaultPage() -> impl IntoView {
         state.review.update(|s| s.set_list(Some(name)));
         review_nav("/review", Default::default());
     });
+    // The list being renamed, and its new name (Phase 26).
+    let renaming = RwSignal::new(None::<String>);
+    let new_name = RwSignal::new(String::new());
+    let rename_list = move |from: String| {
+        let Some(to) = lists::clean_name(&new_name.get_untracked()) else { return };
+        let taken = to != from && word_lists.with_untracked(|l| l.iter().any(|(n, _)| *n == to));
+        let msg = format!("You already have a list called \u{201c}{to}\u{201d}. Merge \u{201c}{from}\u{201d} into it?");
+        if taken && !window().confirm_with_message(&msg).unwrap_or(false) {
+            return;
+        }
+        state.rename_list(&from, &to);
+        renaming.set(None);
+        filter.update(|f| f.list = Some(to));
+    };
+    let delete_list = move |name: String| {
+        let n = word_lists.with_untracked(|l| l.iter().find(|(x, _)| *x == name).map_or(0, |(_, n)| *n));
+        let msg = format!("Delete the list \u{201c}{name}\u{201d}? Its {} will stay in your Vault.", words(n));
+        if window().confirm_with_message(&msg).unwrap_or(false) {
+            state.delete_list(&name);
+            filter.update(|f| f.list = None);
+        }
+    };
+
+    // Picking several words to put in a list: the ids picked, or `None` when
+    // not picking.
+    let picked = RwSignal::new(None::<BTreeSet<String>>);
+    let picking = Memo::new(move |_| picked.with(Option::is_some));
+    // Only words that still exist count.
+    let picked_count = Memo::new(move |_| {
+        picked.with(|p| p.as_ref().map_or(0, |p| state.entries.with(|l| l.iter().filter(|e| p.contains(&e.id)).count())))
+    });
+    let target = RwSignal::new(String::new());
+    let pick_note = RwSignal::new(String::new());
+    let put_in_list = move |name: String, on: bool| {
+        let Some(name) = lists::clean_name(&name) else { return };
+        let n = picked.with_untracked(|p| p.as_ref().map_or(0, |p| state.set_in_list(p, &name, on)));
+        pick_note.set(match (on, n) {
+            (true, 0) => format!("Those words are already in {name}."),
+            (true, n) => format!("Added {} to {name}.", words(n)),
+            (false, n) => format!("Took {} out of {name}.", words(n)),
+        });
+        picked.update(|p| {
+            if let Some(p) = p {
+                p.clear();
+            }
+        });
+        // A list with no words left is gone; show all words again.
+        if !word_lists.with_untracked(|l| l.iter().any(|(x, _)| *x == name)) {
+            filter.update(|f| {
+                if f.list.as_ref() == Some(&name) {
+                    f.list = None;
+                }
+            });
+        }
+    };
+
     // Words per JLPT level, N5 first; empty until the levels have loaded.
     let levels = Memo::new(move |_| {
         if state.jlpt.with(Option::is_none) {
@@ -243,16 +309,18 @@ pub fn VaultPage() -> impl IntoView {
                                 .with(|f| f.list.clone())
                                 .map(|name| {
                                     let n = word_lists.with(|l| l.iter().find(|(x, _)| *x == name).map_or(0, |(_, n)| *n));
-                                    let (a, b) = (name.clone(), name.clone());
+                                    let (a, b, d) = (name.clone(), name.clone(), name.clone());
+                                    let name = StoredValue::new(name);
+                                    let is_renaming = Memo::new(move |_| renaming.with(|r| name.with_value(|n| r.as_ref() == Some(n))));
                                     view! {
                                         <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-indigoPaper-200 dark:border-indigoPaper-900/60 bg-indigoPaper-50 dark:bg-indigoPaper-900/20 px-3 py-2 text-xs">
                                             <span class="font-semibold text-indigoPaper-700 dark:text-indigoPaper-300">
-                                                {format!("{name} · {n} word{}", if n == 1 { "" } else { "s" })}
+                                                {format!("{} · {}", name.get_value(), words(n))}
                                             </span>
-                                            <span class="ml-auto flex gap-2">
+                                            <span class="ml-auto flex flex-wrap gap-2">
                                                 <button
                                                     type="button"
-                                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-dim-900 border border-zinc-200 dark:border-dim-700 font-semibold text-zinc-700 dark:text-dim-200 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                                                    class=BAR_BTN
                                                     on:click=move |_| review_list.run(a.clone())
                                                 >
                                                     <Icon name=IconName::Layers class="w-3.5 h-3.5" />
@@ -260,14 +328,56 @@ pub fn VaultPage() -> impl IntoView {
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-dim-900 border border-zinc-200 dark:border-dim-700 font-semibold text-zinc-700 dark:text-dim-200 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                                                    class=BAR_BTN
                                                     title="Saves this list's words as a file you can share; import it with Backup & sync"
                                                     on:click=move |_| export_list(b.clone())
                                                 >
                                                     <Icon name=IconName::Download class="w-3.5 h-3.5" />
                                                     "Export list"
                                                 </button>
+                                                <button
+                                                    type="button"
+                                                    class=BAR_BTN
+                                                    aria-expanded=move || is_renaming.get().to_string()
+                                                    on:click=move |_| {
+                                                        if is_renaming.get_untracked() {
+                                                            renaming.set(None);
+                                                        } else {
+                                                            new_name.set(name.get_value());
+                                                            renaming.set(Some(name.get_value()));
+                                                        }
+                                                    }
+                                                >
+                                                    <Icon name=IconName::PenLine class="w-3.5 h-3.5" />
+                                                    "Rename"
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class=BAR_BTN
+                                                    title="Deletes the list; its words stay in your Vault"
+                                                    on:click=move |_| delete_list(d.clone())
+                                                >
+                                                    <Icon name=IconName::Trash class="w-3.5 h-3.5" />
+                                                    "Delete list"
+                                                </button>
                                             </span>
+                                            <Show when=move || is_renaming.get()>
+                                                <form
+                                                    class="w-full flex flex-wrap gap-2"
+                                                    on:submit=move |ev: SubmitEvent| {
+                                                        ev.prevent_default();
+                                                        rename_list(name.get_value());
+                                                    }
+                                                >
+                                                    <ListNameInput value=new_name id="rename-lists" label="New name for this list" placeholder="New name" />
+                                                    <button type="submit" class=BAR_BTN disabled=move || new_name.with(|n| n.trim().is_empty())>
+                                                        "Save name"
+                                                    </button>
+                                                    <button type="button" class=BAR_BTN on:click=move |_| renaming.set(None)>
+                                                        "Cancel"
+                                                    </button>
+                                                </form>
+                                            </Show>
                                             {move || export_error.get().map(|e| view! { <p class="w-full text-rose-600 dark:text-rose-400" role="alert">{e}</p> })}
                                         </div>
                                     }
@@ -275,6 +385,84 @@ pub fn VaultPage() -> impl IntoView {
                         }}
                     </div>
                 </Show>
+
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                        type="button"
+                        class=BAR_BTN
+                        aria-pressed=move || picking.get().to_string()
+                        on:click=move |_| {
+                            pick_note.set(String::new());
+                            picked.update(|p| *p = if p.is_some() { None } else { Some(BTreeSet::new()) });
+                        }
+                    >
+                        <Icon name=IconName::CircleCheck class="w-3.5 h-3.5" />
+                        {move || if picking.get() { "Done selecting" } else { "Select words" }}
+                    </button>
+                    <Show when=move || picking.get()>
+                        <button
+                            type="button"
+                            class=BAR_BTN
+                            disabled=move || results.with(Vec::is_empty)
+                            on:click=move |_| {
+                                picked.update(|p| {
+                                    if let Some(p) = p {
+                                        results.with_untracked(|r| p.extend(r.iter().map(|e| e.id.clone())));
+                                    }
+                                })
+                            }
+                        >
+                            {move || format!("Select all {}", results.with(Vec::len))}
+                        </button>
+                        <button
+                            type="button"
+                            class=BAR_BTN
+                            disabled=move || picked_count.get() == 0
+                            on:click=move |_| picked.set(Some(BTreeSet::new()))
+                        >
+                            "Clear"
+                        </button>
+                        <form
+                            class="w-full flex flex-wrap items-center gap-2 rounded-2xl border border-indigoPaper-200 dark:border-indigoPaper-900/60 bg-indigoPaper-50 dark:bg-indigoPaper-900/20 px-3 py-2"
+                            on:submit=move |ev: SubmitEvent| {
+                                ev.prevent_default();
+                                put_in_list(target.get_untracked(), true);
+                            }
+                        >
+                            <span class="font-semibold text-indigoPaper-700 dark:text-indigoPaper-300" role="status">
+                                {move || format!("{} selected", words(picked_count.get()))}
+                            </span>
+                            <ListNameInput value=target id="select-lists" label="List for the selected words" placeholder="List name, new or existing" />
+                            <button
+                                type="submit"
+                                class=BAR_BTN
+                                disabled=move || picked_count.get() == 0 || target.with(|t| t.trim().is_empty())
+                            >
+                                <Icon name=IconName::Plus class="w-3.5 h-3.5" />
+                                "Add to list"
+                            </button>
+                            {move || {
+                                filter
+                                    .with(|f| f.list.clone())
+                                    .map(|name| {
+                                        let label = format!("Take out of {name}");
+                                        view! {
+                                            <button
+                                                type="button"
+                                                class=BAR_BTN
+                                                disabled=move || picked_count.get() == 0
+                                                on:click=move |_| put_in_list(name.clone(), false)
+                                            >
+                                                <Icon name=IconName::X class="w-3.5 h-3.5" />
+                                                {label}
+                                            </button>
+                                        }
+                                    })
+                            }}
+                            <p class="w-full text-zinc-600 dark:text-dim-300 empty:hidden" role="status">{move || pick_note.get()}</p>
+                        </form>
+                    </Show>
+                </div>
 
                 <Show
                     when=move || results.with(|r| !r.is_empty())
@@ -286,7 +474,48 @@ pub fn VaultPage() -> impl IntoView {
                 >
                     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         <For each=move || results.get() key=|e| (e.id.clone(), e.updated_at) let:entry>
-                            <EntryCard entry compact=true on_edit />
+                            {
+                                let id = StoredValue::new(entry.id.clone());
+                                let label = format!("Select {}", entry.japanese);
+                                let on = Memo::new(move |_| picked.with(|p| p.as_ref().is_some_and(|p| id.with_value(|id| p.contains(id)))));
+                                view! {
+                                    <div class="relative grid">
+                                        <EntryCard entry compact=true on_edit />
+                                        // While selecting, the whole card is one checkbox.
+                                        <Show when=move || picking.get()>
+                                            <button
+                                                type="button"
+                                                role="checkbox"
+                                                aria-label=label.clone()
+                                                aria-checked=move || on.get().to_string()
+                                                class=move || {
+                                                    format!(
+                                                        "absolute inset-0 rounded-2xl border-2 flex items-start justify-end p-3 transition-colors {}",
+                                                        if on.get() {
+                                                            "border-indigoPaper-500 bg-indigoPaper-500/10 text-indigoPaper-600 dark:text-indigoPaper-300"
+                                                        } else {
+                                                            "border-dashed border-zinc-300 dark:border-dim-600 text-zinc-300 dark:text-dim-600"
+                                                        },
+                                                    )
+                                                }
+                                                on:click=move |_| {
+                                                    pick_note.set(String::new());
+                                                    picked.update(|p| {
+                                                        if let Some(p) = p {
+                                                            let id = id.get_value();
+                                                            if !p.remove(&id) {
+                                                                p.insert(id);
+                                                            }
+                                                        }
+                                                    })
+                                                }
+                                            >
+                                                <Icon name=IconName::CircleCheck class="w-6 h-6" />
+                                            </button>
+                                        </Show>
+                                    </div>
+                                }
+                            }
                         </For>
                     </div>
                 </Show>
