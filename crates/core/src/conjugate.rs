@@ -87,6 +87,7 @@ pub enum Form {
     Polite,
     PoliteNegative,
     PolitePast,
+    PoliteNegativePast,
     Negative,
     Past,
     NegativePast,
@@ -105,10 +106,11 @@ pub enum Form {
 
 impl Form {
     /// Every form, in the order they are shown.
-    pub const ALL: [Form; 17] = [
+    pub const ALL: [Form; 18] = [
         Form::Polite,
         Form::PoliteNegative,
         Form::PolitePast,
+        Form::PoliteNegativePast,
         Form::Negative,
         Form::Past,
         Form::NegativePast,
@@ -130,6 +132,7 @@ impl Form {
             Form::Polite => "Polite",
             Form::PoliteNegative => "Polite negative",
             Form::PolitePast => "Polite past",
+            Form::PoliteNegativePast => "Polite negative past",
             Form::Negative => "Negative",
             Form::Past => "Past",
             Form::NegativePast => "Negative past",
@@ -154,6 +157,7 @@ impl Form {
             Form::Polite => "polite",
             Form::PoliteNegative => "polite-negative",
             Form::PolitePast => "polite-past",
+            Form::PoliteNegativePast => "polite-negative-past",
             Form::Negative => "negative",
             Form::Past => "past",
             Form::NegativePast => "negative-past",
@@ -177,7 +181,17 @@ impl Form {
 
     /// Taught first; the quiz starts with these.
     pub fn is_basic(self) -> bool {
-        matches!(self, Form::Polite | Form::Negative | Form::Past | Form::NegativePast | Form::Te)
+        matches!(
+            self,
+            Form::Polite
+                | Form::PoliteNegative
+                | Form::PolitePast
+                | Form::PoliteNegativePast
+                | Form::Negative
+                | Form::Past
+                | Form::NegativePast
+                | Form::Te
+        )
     }
 }
 
@@ -252,7 +266,6 @@ impl Inflector {
     /// Whether `typed` (kana, romaji or as written) is the word in `form`.
     /// `None` if nothing readable was typed or there is no such form.
     pub fn check(&self, form: Form, typed: &str) -> Option<bool> {
-        use Form::{Negative, NegativePast};
         let right = self.form(form)?;
         let typed = typed.trim();
         if typed.is_empty() {
@@ -262,12 +275,35 @@ impl Inflector {
             return Some(true);
         }
         let key = crate::quiz::typed_key(typed)?;
-        // 静かではない is as right as 静かじゃない; in romaji its は is "wa".
-        let formal = self.class == Class::AdjNa && matches!(form, Negative | NegativePast) && {
-            let said = |dewa: &str| crate::quiz::kana_key(&right.kana.replacen("じゃな", dewa, 1));
-            typed == right.written.replacen("じゃな", "ではな", 1) || key == said("ではな") || key == said("でわな")
-        };
-        Some(formal || key == crate::quiz::kana_key(&right.kana))
+        Some(
+            key == crate::quiz::kana_key(&right.kana)
+                || self.also_right(form, &right.written).iter().any(|w| w == typed)
+                || self.also_right(form, &right.kana).iter().any(|k| crate::quiz::kana_key(k) == key),
+        )
+    }
+
+    /// Other ways to say an adjective's negative `right`: 高くありません for
+    /// 高くないです, and 静かではない for 静かじゃない, whose は is "wa" in
+    /// romaji.
+    fn also_right(&self, form: Form, right: &str) -> Vec<String> {
+        use Form::{Negative, NegativePast, PoliteNegative, PoliteNegativePast};
+        if !matches!(self.class, Class::AdjI | Class::Ii | Class::AdjNa) || !matches!(form, Negative | NegativePast | PoliteNegative | PoliteNegativePast) {
+            return Vec::new();
+        }
+        let mut out = vec![right.to_owned()];
+        for (casual, formal) in [("ないです", "ありません"), ("なかったです", "ありませんでした")] {
+            if let Some(stem) = right.strip_suffix(casual) {
+                out.push(format!("{stem}{formal}"));
+            }
+        }
+        if self.class == Class::AdjNa {
+            for said in out.clone() {
+                if let Some((stem, end)) = said.rsplit_once("じゃ") {
+                    out.extend([format!("{stem}では{end}"), format!("{stem}でわ{end}")]);
+                }
+            }
+        }
+        out
     }
 
     /// `base` (the word as written, or in kana) in `form`.
@@ -381,6 +417,7 @@ fn shared(stem: &str, i: &str, a: &str, te: &str, form: Form) -> Option<String> 
         Form::Polite => format!("{stem}{i}ます"),
         Form::PoliteNegative => format!("{stem}{i}ません"),
         Form::PolitePast => format!("{stem}{i}ました"),
+        Form::PoliteNegativePast => format!("{stem}{i}ませんでした"),
         Form::Want => format!("{stem}{i}たい"),
         Form::Negative => format!("{stem}{a}ない"),
         Form::NegativePast => format!("{stem}{a}なかった"),
@@ -394,6 +431,9 @@ fn shared(stem: &str, i: &str, a: &str, te: &str, form: Form) -> Option<String> 
 fn i_adjective(base: &str, stem: &str, form: Form) -> Option<String> {
     Some(match form {
         Form::Polite => format!("{base}です"),
+        Form::PoliteNegative => format!("{stem}くないです"),
+        Form::PolitePast => format!("{stem}かったです"),
+        Form::PoliteNegativePast => format!("{stem}くなかったです"),
         Form::Negative => format!("{stem}くない"),
         Form::Past => format!("{stem}かった"),
         Form::NegativePast => format!("{stem}くなかった"),
@@ -408,6 +448,9 @@ fn i_adjective(base: &str, stem: &str, form: Form) -> Option<String> {
 fn na_adjective(base: &str, form: Form) -> Option<String> {
     let end = match form {
         Form::Polite => "です",
+        Form::PoliteNegative => "じゃないです",
+        Form::PolitePast => "でした",
+        Form::PoliteNegativePast => "じゃなかったです",
         Form::Negative => "じゃない",
         Form::Past => "だった",
         Form::NegativePast => "じゃなかった",
@@ -567,11 +610,11 @@ mod tests {
     fn verbs() {
         assert_eq!(
             all("食べる", "たべる", Class::Ichidan),
-            "食べます 食べません 食べました 食べない 食べた 食べなかった 食べて 食べたい 食べられる 食べられる 食べさせる 食べよう 食べれば 食べたら 食べろ"
+            "食べます 食べません 食べました 食べませんでした 食べない 食べた 食べなかった 食べて 食べたい 食べられる 食べられる 食べさせる 食べよう 食べれば 食べたら 食べろ"
         );
         assert_eq!(
             all("飲む", "のむ", Class::Godan),
-            "飲みます 飲みません 飲みました 飲まない 飲んだ 飲まなかった 飲んで 飲みたい 飲める 飲まれる 飲ませる 飲もう 飲めば 飲んだら 飲め"
+            "飲みます 飲みません 飲みました 飲みませんでした 飲まない 飲んだ 飲まなかった 飲んで 飲みたい 飲める 飲まれる 飲ませる 飲もう 飲めば 飲んだら 飲め"
         );
         let past = |w: &str, k: &str| one(w, k, Class::Godan, Form::Past).unwrap().0;
         assert_eq!(
@@ -585,17 +628,17 @@ mod tests {
     fn irregular_verbs() {
         assert_eq!(
             all("勉強", "べんきょう", Class::SuruNoun),
-            "勉強します 勉強しません 勉強しました 勉強しない 勉強した 勉強しなかった 勉強して 勉強したい 勉強できる 勉強される 勉強させる 勉強しよう 勉強すれば 勉強したら 勉強しろ"
+            "勉強します 勉強しません 勉強しました 勉強しませんでした 勉強しない 勉強した 勉強しなかった 勉強して 勉強したい 勉強できる 勉強される 勉強させる 勉強しよう 勉強すれば 勉強したら 勉強しろ"
         );
         let kuru = Inflector::new("来る", "くる", Class::Kuru).unwrap();
         assert_eq!(
             kuru.forms().into_iter().map(|f| format!("{}={}", f.written, f.kana)).collect::<Vec<_>>().join(" "),
-            "来ます=きます 来ません=きません 来ました=きました 来ない=こない 来た=きた 来なかった=こなかった 来て=きて 来たい=きたい \
+            "来ます=きます 来ません=きません 来ました=きました 来ませんでした=きませんでした 来ない=こない 来た=きた 来なかった=こなかった 来て=きて 来たい=きたい \
              来られる=こられる 来られる=こられる 来させる=こさせる 来よう=こよう 来れば=くれば 来たら=きたら 来い=こい"
         );
         assert_eq!(one("行く", "いく", Class::Iku, Form::Te).unwrap(), ("行って".into(), "いって".into()));
         assert_eq!(one("ゆく", "ゆく", Class::Iku, Form::Past).unwrap().0, "いった");
-        assert_eq!(all("ある", "ある", Class::Aru), "あります ありません ありました ない あった なかった あって あれば あったら");
+        assert_eq!(all("ある", "ある", Class::Aru), "あります ありません ありました ありませんでした ない あった なかった あって あれば あったら");
         assert_eq!(one("下さる", "くださる", Class::Honorific, Form::Polite).unwrap().0, "下さいます");
         assert_eq!(one("くれる", "くれる", Class::Kureru, Form::Command).unwrap().0, "くれ");
         assert_eq!(one("問う", "とう", Class::Tou, Form::Past).unwrap().0, "問うた");
@@ -606,11 +649,11 @@ mod tests {
 
     #[test]
     fn adjectives() {
-        assert_eq!(all("高い", "たかい", Class::AdjI), "高いです 高くない 高かった 高くなかった 高くて 高ければ 高かったら 高く");
-        assert_eq!(all("いい", "いい", Class::Ii), "いいです よくない よかった よくなかった よくて よければ よかったら よく");
+        assert_eq!(all("高い", "たかい", Class::AdjI), "高いです 高くないです 高かったです 高くなかったです 高くない 高かった 高くなかった 高くて 高ければ 高かったら 高く");
+        assert_eq!(all("いい", "いい", Class::Ii), "いいです よくないです よかったです よくなかったです よくない よかった よくなかった よくて よければ よかったら よく");
         assert_eq!(one("良い", "よい", Class::Ii, Form::Past).unwrap(), ("良かった".into(), "よかった".into()));
         assert_eq!(one("かっこいい", "かっこいい", Class::Ii, Form::Negative).unwrap().0, "かっこよくない");
-        assert_eq!(all("静か", "しずか", Class::AdjNa), "静かです 静かじゃない 静かだった 静かじゃなかった 静かで 静かなら 静かだったら 静かに 静かな");
+        assert_eq!(all("静か", "しずか", Class::AdjNa), "静かです 静かじゃないです 静かでした 静かじゃなかったです 静かじゃない 静かだった 静かじゃなかった 静かで 静かなら 静かだったら 静かに 静かな");
     }
 
     /// Conjugates every word in the shipped dictionary and undoes each form
@@ -628,7 +671,7 @@ mod tests {
             for f in word.forms() {
                 let exempt = match class {
                     Class::Ii | Class::Aru | Class::Honorific | Class::Kureru | Class::Tou => true,
-                    Class::AdjI => f.form == Form::Polite,
+                    Class::AdjI => matches!(f.form, Form::Polite | Form::PoliteNegative | Form::PolitePast | Form::PoliteNegativePast),
                     Class::AdjNa => matches!(f.form, Form::Te | Form::Ba),
                     _ => false,
                 };
@@ -695,6 +738,18 @@ mod tests {
         for good in ["しずかじゃない", "shizuka dewa nai", "静かではない"] {
             assert_eq!(quiet.check(Form::Negative, good), Some(true), "{good}");
         }
+        assert_eq!(quiet.check(Form::Negative, "しずかじゃないです"), Some(false), "that is the polite form");
+        for good in ["しずかじゃなかったです", "静かではありませんでした", "shizuka ja arimasen deshita", "shizuka dewa nakatta desu"] {
+            assert_eq!(quiet.check(Form::PoliteNegativePast, good), Some(true), "{good}");
+        }
+        assert_eq!(quiet.check(Form::PolitePast, "shizuka deshita"), Some(true));
+        let high = Inflector::new("高い", "たかい", Class::AdjI).unwrap();
+        for good in ["たかくないです", "高くありません", "takaku arimasen"] {
+            assert_eq!(high.check(Form::PoliteNegative, good), Some(true), "{good}");
+        }
+        assert_eq!(high.check(Form::PolitePast, "takakatta desu"), Some(true));
+        assert_eq!(high.check(Form::PolitePast, "たかいでした"), Some(false));
+        assert_eq!(eat.check(Form::PoliteNegativePast, "tabemasen deshita"), Some(true));
     }
 
     #[test]
@@ -707,12 +762,12 @@ mod tests {
         assert_eq!(question(&words[..1], &none, true, Some(0), |n| n - 1), Some((0, Form::Te)));
         assert_eq!(question(&words[..1], &none, false, None, |n| n - 1), Some((0, Form::Command)));
 
-        // Of five basic forms, one that always goes right comes up 1 in 25.
+        // Of eight basic forms, one that always goes right comes up 1 in 43.
         let known = BTreeMap::from([(Form::Polite, Score { right: 5, total: 5 })]);
         let nth = |at: usize| {
-            question(&words[..1], &known, true, None, |n| if n == 1 { 0 } else { assert_eq!(n, 25); at }).unwrap().1
+            question(&words[..1], &known, true, None, |n| if n == 1 { 0 } else { assert_eq!(n, 43); at }).unwrap().1
         };
-        assert_eq!((nth(0), nth(1), nth(6), nth(7)), (Form::Polite, Form::Negative, Form::Negative, Form::Past));
+        assert_eq!((nth(0), nth(1), nth(6), nth(7)), (Form::Polite, Form::PoliteNegative, Form::PoliteNegative, Form::PolitePast));
     }
 
     #[test]
