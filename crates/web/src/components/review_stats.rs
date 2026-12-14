@@ -2,7 +2,7 @@
 //! chart, where the words are in the schedule, and the words missed most.
 
 use leptos::prelude::*;
-use sabi_core::history::ReviewStats;
+use sabi_core::history::{QuizStats, ReviewStats};
 
 use leptos_router::components::A;
 
@@ -23,6 +23,45 @@ fn pct(p: Option<u32>) -> String {
 fn plural(n: impl Into<u64>, one: &str, many: &str) -> String {
     let n = n.into();
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// A quiz's answers and what was missed most; nothing without answers.
+/// `name` turns a missed id into what to show.
+fn quiz_tile(title: &'static str, quiz: QuizStats, name: impl Fn(&str) -> String) -> Option<impl IntoView> {
+    let missed: Vec<_> = quiz
+        .missed
+        .iter()
+        .map(|m| {
+            view! {
+                <span>
+                    <span class="font-jp text-base font-semibold text-zinc-900 dark:text-white">{name(&m.id)}</span>
+                    <span class="ml-1 text-rose-600 dark:text-rose-400">{format!("{}/{}", m.wrong, m.total)}</span>
+                </span>
+            }
+        })
+        .collect();
+    (quiz.answers > 0).then(|| {
+        view! {
+            <div class=TILE>
+                <div class="flex items-baseline justify-between gap-3">
+                    <p class=LABEL>{title}</p>
+                    <p class="text-xs text-zinc-500 dark:text-dim-400">
+                        <b class="text-base text-zinc-900 dark:text-white">{pct(quiz.accuracy)}</b>
+                        " right · "
+                        {plural(quiz.answers, "answer", "answers")}
+                    </p>
+                </div>
+                {(!missed.is_empty())
+                    .then(|| {
+                        view! {
+                            <p class="mt-2 text-xs text-zinc-500 dark:text-dim-400 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                                "Missed most:" {missed}
+                            </p>
+                        }
+                    })}
+            </div>
+        }
+    })
 }
 
 #[component]
@@ -159,40 +198,11 @@ pub fn ReviewStatsPanel() -> impl IntoView {
         }
     };
 
-    // Kanji quiz answers, kept apart from the word figures (Phase 24).
-    let kanji = move || {
-        let (n, pct, list) = stats.with(|s| (s.kanji_reviewed_30, s.kanji_accuracy_30, s.kanji_missed.clone()));
-        (n > 0).then(|| {
-            view! {
-                <div class=TILE>
-                    <div class="flex items-baseline justify-between gap-3">
-                        <p class=LABEL>"Kanji quiz (30 days)"</p>
-                        <p class="text-xs text-zinc-500 dark:text-dim-400">
-                            <b class="text-base text-zinc-900 dark:text-white">{pct.map_or_else(|| "–".to_owned(), |p| format!("{p}%"))}</b>
-                            {format!(" right · {n} answer{}", if n == 1 { "" } else { "s" })}
-                        </p>
-                    </div>
-                    {(!list.is_empty())
-                        .then(|| {
-                            view! {
-                                <p class="mt-2 text-xs text-zinc-500 dark:text-dim-400 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                                    "Missed most:"
-                                    {list
-                                        .into_iter()
-                                        .map(|m| {
-                                            view! {
-                                                <span>
-                                                    <span class="font-jp text-base font-semibold text-zinc-900 dark:text-white">{m.id}</span>
-                                                    <span class="ml-1 text-rose-600 dark:text-rose-400">{format!("{}/{}", m.wrong, m.total)}</span>
-                                                </span>
-                                            }
-                                        })
-                                        .collect_view()}
-                                </p>
-                            }
-                        })}
-                </div>
-            }
+    // Quiz answers, kept apart from the word figures (Phases 24 and 30).
+    let kanji = move || quiz_tile("Kanji quiz (30 days)", stats.with(|s| s.kanji.clone()), str::to_owned);
+    let grammar = move || {
+        quiz_tile("Grammar quiz (30 days)", stats.with(|s| s.grammar.clone()), |id| {
+            sabi_core::grammar::point(id).map_or(id, |p| p.title).to_owned()
         })
     };
 
@@ -246,6 +256,7 @@ pub fn ReviewStatsPanel() -> impl IntoView {
             </div>
             {missed}
             {kanji}
+            {grammar}
         </section>
     }
 }

@@ -11,7 +11,7 @@ use sabi_core::quiz::QuizMode;
 use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
-use sabi_core::settings::{Settings, SpeechRate, Theme};
+use sabi_core::settings::{Settings, SpeechRate, StudyTab, Theme};
 use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, grammar, lists, tags};
 
 use crate::services::{clock, ids, speech, storage, theme};
@@ -192,6 +192,10 @@ impl AppState {
 
     pub fn set_fill_blank_typed(self, on: bool) {
         self.settings.update(|s| s.fill_blank_typed = on);
+    }
+
+    pub fn set_study_tab(self, tab: StudyTab) {
+        self.settings.update(|s| s.study_tab = tab);
     }
 
     pub fn set_reminder(self, reminder: sabi_core::reminder::ReminderSettings) {

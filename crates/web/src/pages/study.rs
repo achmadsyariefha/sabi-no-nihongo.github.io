@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::dict::{Word, search_key};
+use sabi_core::settings::StudyTab;
 use sabi_core::{jlpt, lists};
 
 use crate::components::forms_study::FormsStudy;
@@ -13,6 +14,7 @@ use crate::components::grammar_study::GrammarStudy;
 use crate::components::icon::{Icon, IconName};
 use crate::components::kanji_study::KanjiStudy;
 use crate::components::list_picker::ListNameInput;
+use crate::components::study_overview::StudyOverview;
 use crate::services::dictionary;
 use crate::state::use_app_state;
 
@@ -44,6 +46,7 @@ struct Row {
 }
 
 const CHIP: &str = "shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors";
+const TAB: &str = "shrink-0 px-2.5 sm:px-4 py-1.5 rounded-full text-xs font-medium border transition-colors";
 const CHIP_ON: &str = "bg-zinc-900 dark:bg-white border-zinc-900 dark:border-white text-white dark:text-dim-900";
 const CHIP_OFF: &str = "bg-white dark:bg-dim-900 border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:border-zinc-400";
 
@@ -347,27 +350,21 @@ fn JlptWords() -> impl IntoView {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum View {
-    Words,
-    Kanji,
-    Grammar,
-    Forms,
-}
-
 /// The Study page: JLPT words by level (Phase 14), your kanji (Phase 17),
-/// grammar notes (Phase 27) and word forms (Phase 28).
+/// grammar notes (Phase 27) and word forms (Phase 28), with an overview of
+/// them all (Phase 30). Opens on the part you were last on.
 #[component]
 pub fn StudyPage() -> impl IntoView {
-    let view = RwSignal::new(View::Words);
-    let tab = move |v: View, name: &'static str| {
+    let state = use_app_state();
+    let view = Memo::new(move |_| state.settings.with(|s| s.study_tab));
+    let tab = move |v: StudyTab, name: &'static str| {
         view! {
             <button
                 type="button"
                 role="tab"
-                class=move || format!("{} px-4 py-1.5", chip(view.get() == v))
+                class=move || format!("{TAB} {}", if view.get() == v { CHIP_ON } else { CHIP_OFF })
                 aria-selected=move || (view.get() == v).to_string()
-                on:click=move |_| view.set(v)
+                on:click=move |_| state.set_study_tab(v)
             >
                 {name}
             </button>
@@ -380,25 +377,28 @@ pub fn StudyPage() -> impl IntoView {
                     <p class="text-xs font-semibold uppercase tracking-wider text-sakura-600 dark:text-sakura-400">"Study"</p>
                     <h1 class="text-2xl font-bold text-zinc-900 dark:text-white">
                         {move || match view.get() {
-                            View::Words => "JLPT words",
-                            View::Kanji => "Your kanji",
-                            View::Grammar => "Grammar notes",
-                            View::Forms => "Word forms",
+                            StudyTab::Overview => "Overview",
+                            StudyTab::Words => "JLPT words",
+                            StudyTab::Kanji => "Your kanji",
+                            StudyTab::Grammar => "Grammar notes",
+                            StudyTab::Forms => "Word forms",
                         }}
                     </h1>
                 </div>
-                <div class="flex gap-2" role="tablist" aria-label="What to study">
-                    {tab(View::Words, "JLPT words")}
-                    {tab(View::Kanji, "Kanji")}
-                    {tab(View::Grammar, "Grammar")}
-                    {tab(View::Forms, "Forms")}
+                <div class="flex flex-wrap gap-1.5 sm:gap-2" role="tablist" aria-label="What to study">
+                    {tab(StudyTab::Overview, "Overview")}
+                    {tab(StudyTab::Words, "JLPT")}
+                    {tab(StudyTab::Kanji, "Kanji")}
+                    {tab(StudyTab::Grammar, "Grammar")}
+                    {tab(StudyTab::Forms, "Forms")}
                 </div>
             </div>
             {move || match view.get() {
-                View::Words => view! { <JlptWords /> }.into_any(),
-                View::Kanji => view! { <KanjiStudy /> }.into_any(),
-                View::Grammar => view! { <GrammarStudy /> }.into_any(),
-                View::Forms => view! { <FormsStudy /> }.into_any(),
+                StudyTab::Overview => view! { <StudyOverview /> }.into_any(),
+                StudyTab::Words => view! { <JlptWords /> }.into_any(),
+                StudyTab::Kanji => view! { <KanjiStudy /> }.into_any(),
+                StudyTab::Grammar => view! { <GrammarStudy /> }.into_any(),
+                StudyTab::Forms => view! { <FormsStudy /> }.into_any(),
             }}
         </div>
     }
