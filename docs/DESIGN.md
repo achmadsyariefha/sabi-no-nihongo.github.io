@@ -378,6 +378,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **32 — Forms progress** | Word form quiz answers are kept: a score per form, weak forms asked more often, and shown in the Overview and Your progress (see §39) |
 | **33 — Listening** | Type the word you heard, or pick what a sentence you heard means, with scores in the Overview and Your progress (see §40) |
 | **34 — Daily study goal** | Answers per day over reviews and quizzes against a goal, on Today, the Overview and in the reminder (see §41) |
+| **35 — Numbers & counters** | Readings of numbers, dates, times and 19 counters, with a typed quiz that asks weak ones more often (see §42) |
 
 ---
 
@@ -738,6 +739,18 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Where | `StudyGoalCard` on Today and the Study overview; confetti when an answer meets the goal. On phones, Streak and Collection now share a row to make room |
 | Reminder | Adds "answer N more questions", less the cards due, since reviewing them counts too |
 
-## 42. Open questions
+## 42. Numbers & counters (Phase 35)
+
+| Concern | Choice |
+|---|---|
+| Data | `core::numbers`, written for this app: 19 counters, each with its readings for 1–10 (hours and months to 12, days to 31, 20 for age) and for 何. Plain numbers to 99,999 are read by rule |
+| Why not by rule | Counter readings have too many exceptions (四時, 二十日, 三階), so they are listed. A test checks the tables against the sound-change rules, so a slip in one shows up |
+| Right answers | The usual reading comes first and is the one shown and spoken; others in use (じっぽん, はちほん, しちにん) count as right. Kana or romaji only: typing the kanji or digits isn't an answer. 一日 is ついたち, as the counter is the day of the month |
+| Irregular | Marked when the reading isn't the number's and the counter's put together |
+| Answers | History events with the id `number:<counter>:<n>` (`n` is 0 for 何), or `number:to100` and `number:big` for plain numbers, as in §31, §39 and §40. A question picks a set, then a number in it, both weighted with `core::score` |
+| Voice | Reads the usual reading in katakana, not the kanji, which voices can misread |
+| Older versions | Count these answers in their word accuracy, as with §39 |
+
+## 43. Open questions
 
 None blocking. Decisions are recorded in §1.1.

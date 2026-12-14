@@ -380,6 +380,11 @@ impl AppState {
         self.record_quiz_answer(history::listening_event_id(key), correct);
     }
 
+    /// The same for a number or counter read in the quiz (Phase 35).
+    pub fn record_number_answer(self, item: sabi_core::numbers::Item, correct: bool) {
+        self.record_quiz_answer(history::number_event_id(item), correct);
+    }
+
     fn record_quiz_answer(self, id: String, correct: bool) {
         self.record(id, correct, QuizMode::Choice);
     }
