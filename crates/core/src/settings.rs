@@ -60,6 +60,7 @@ pub enum StudyTab {
     Forms,
     Listening,
     Numbers,
+    Pairs,
 }
 
 /// Answers to give each day, over reviews and every quiz (Phase 34); 0 for

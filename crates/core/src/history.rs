@@ -72,15 +72,28 @@ pub fn number_event_id(item: crate::numbers::Item) -> String {
     format!("{NUMBER_PREFIX}{}", item.key())
 }
 
+/// Ids of verb pair answers (Phase 38) start with this, then the pair's id.
+pub const PAIR_PREFIX: &str = "pair:";
+
+pub fn pair_event_id(pair: &crate::verb_pairs::Pair) -> String {
+    format!("{PAIR_PREFIX}{}", pair.id)
+}
+
 impl ReviewEvent {
     /// Whether this is an answer about a saved word, not from the kanji,
-    /// grammar, word forms, listening or numbers quizzes.
+    /// grammar, word forms, listening, numbers or verb pairs quizzes.
     pub fn is_word(&self) -> bool {
         !self.is_kanji()
             && !crate::grammar::is_grammar_tag(&self.id)
             && !self.id.starts_with(FORM_PREFIX)
             && !self.id.starts_with(LISTEN_PREFIX)
             && !self.id.starts_with(NUMBER_PREFIX)
+            && !self.id.starts_with(PAIR_PREFIX)
+    }
+
+    /// The verb pair this answer was about, if this version knows it.
+    pub fn verb_pair(&self) -> Option<&'static crate::verb_pairs::Pair> {
+        crate::verb_pairs::pair_by_id(self.id.strip_prefix(PAIR_PREFIX)?)
     }
 
     /// What was read, if this is a numbers answer: an item's key.
@@ -191,7 +204,8 @@ pub struct ReviewStats {
     /// Quiz answers on kanji (Phase 24; a missed `id` is the kanji itself)
     /// grammar (Phase 30; the point's id) and word forms (Phase 32; the
     /// form's id), listening (Phase 33; a word's id or a point's tag), and
-    /// numbers (Phase 35; an item's key).
+    /// numbers (Phase 35; an item's key), and verb pairs (Phase 38; the
+    /// pair's id).
     /// The figures above are words
     /// only; the streak counts every answer.
     pub kanji: QuizStats,
@@ -199,6 +213,7 @@ pub struct ReviewStats {
     pub forms: QuizStats,
     pub listening: QuizStats,
     pub numbers: QuizStats,
+    pub pairs: QuizStats,
 }
 
 /// Answers in a quiz over the last 30 days.
@@ -271,6 +286,7 @@ impl ReviewStats {
         let mut forms: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut listening: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut numbers: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+        let mut pairs: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut month_start = today;
         for _ in 1..30 {
             month_start = month_start.prev();
@@ -288,6 +304,8 @@ impl ReviewStats {
                 Some((&mut listening, key.to_owned()))
             } else if let Some(key) = e.number() {
                 Some((&mut numbers, key.to_owned()))
+            } else if let Some(p) = e.verb_pair() {
+                Some((&mut pairs, p.id.to_owned()))
             } else {
                 e.form().map(|f| (&mut forms, f.id().to_owned()))
             };
@@ -365,6 +383,7 @@ impl ReviewStats {
             forms: QuizStats::new(forms),
             listening,
             numbers,
+            pairs: QuizStats::new(pairs),
         }
     }
 }
@@ -419,6 +438,8 @@ mod tests {
             ReviewEvent { at: 11 * DAY, id: listening_event_id("gone"), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: "number:hon:3".into(), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: "number:from-the-future".into(), correct: false, mode: QuizMode::Choice },
+            ReviewEvent { at: 11 * DAY, id: "pair:aku-akeru".into(), correct: false, mode: QuizMode::Choice },
+            ReviewEvent { at: 11 * DAY, id: "pair:from-the-future".into(), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: "form:from-the-future".into(), correct: false, mode: QuizMode::Choice },
         ];
         let entries = vec![entry("a")];
@@ -437,6 +458,7 @@ mod tests {
         assert_eq!(s.listening.missed, [Missed { id: "a".into(), wrong: 1, total: 1 }], "deleted words left out");
         assert_eq!((s.numbers.answers, s.numbers.missed.len(), s.numbers.missed[0].id.as_str()), (2, 1, "hon:3"));
         assert_eq!((s.forms.answers, s.forms.missed[0].id.as_str()), (1, "te"));
+        assert_eq!((s.pairs.answers, s.pairs.missed[0].id.as_str()), (1, "aku-akeru"), "unknown pairs are left out");
         assert_eq!(s.streak, 4, "kanji and grammar days count toward the streak");
     }
 

@@ -381,6 +381,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **35 — Numbers & counters** | Readings of numbers, dates, times and 19 counters, with a typed quiz that asks weak ones more often (see §42) |
 | **36 — Furigana** | Readings above the kanji in words, examples, grammar and proverbs, with a button to turn it off (see §43) |
 | **37 — Quiz rounds** | Study quizzes of 10 or 20 questions or no end, with results and a round of what was missed (see §44) |
+| **38 — Verb pairs** | 39 pairs like 開く・開ける with an example each, and a quiz on which fits a sentence (see §45) |
 
 ---
 
@@ -768,12 +769,21 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| Where | The word form, grammar, listening and number quizzes. Reviews end on their own, when nothing is due |
+| Where | The word form, grammar, listening, number and verb pair (§45) quizzes. Reviews end on their own, when nothing is due |
 | Length | `Settings::round_length`: 10 (default), 20 or no end, one choice for all four and per device. Changing it on the way keeps the answers so far |
 | State | `core::rounds::Round`, in memory only. Every answer is in the review history already, so leaving early loses nothing but the results |
 | Missed | Each question once, in order. Going over them asks exactly those, whatever the length, with any choices in a new order; what is missed again can be gone over again. These answers count like any other |
 | New round | Choosing other questions (level, forms, set, exercise) starts one |
 
-## 45. Open questions
+## 45. Verb pairs (Phase 38)
+
+| Concern | Choice |
+|---|---|
+| Data | `core::verb_pairs`, written for this app: 39 common pairs, each verb with its meaning and an example sentence in kana for furigana. A test checks each verb against JMdict: its spelling, reading, verb class, and that it is marked intransitive or transitive |
+| Questions | An example with the verb taken out, and both verbs of the pair in the same form, built by `core::conjugate`. Each sentence has が or を before the verb, as a sentence without either could often take both (毎朝六時に起きる / 起こす) |
+| Answers | History events with the id `pair:<id>`, as in §31, §39, §40 and §42, scored with `core::score`, weak pairs first. Older versions count them in their word accuracy, as with §39 |
+| Where | A Verb pairs tab on the Study page, a card on the Overview, a tile in Your progress, and rounds as in §44 |
+
+## 46. Open questions
 
 None blocking. Decisions are recorded in §1.1.

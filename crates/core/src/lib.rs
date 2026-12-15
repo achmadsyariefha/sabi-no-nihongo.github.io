@@ -38,6 +38,7 @@ pub mod settings;
 pub mod streak;
 pub mod tags;
 pub mod vault;
+pub mod verb_pairs;
 
 pub use date::DateKey;
 pub use model::{DailyEntry, DailyLimit, EntryDraft};

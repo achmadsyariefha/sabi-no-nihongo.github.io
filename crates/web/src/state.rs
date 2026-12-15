@@ -403,6 +403,11 @@ impl AppState {
         self.record_quiz_answer(history::number_event_id(item), correct);
     }
 
+    /// The same for a verb pair (Phase 38).
+    pub fn record_pair_answer(self, pair: &sabi_core::verb_pairs::Pair, correct: bool) {
+        self.record_quiz_answer(history::pair_event_id(pair), correct);
+    }
+
     fn record_quiz_answer(self, id: String, correct: bool) {
         self.record(id, correct, QuizMode::Choice);
     }
