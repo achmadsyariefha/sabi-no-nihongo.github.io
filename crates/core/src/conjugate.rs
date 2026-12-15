@@ -45,7 +45,7 @@ pub enum Class {
 }
 
 impl Class {
-    fn of_pos(code: &str) -> Option<Class> {
+    pub(crate) fn of_pos(code: &str) -> Option<Class> {
         Some(match code {
             "v1" => Class::Ichidan,
             "v1-s" => Class::Kureru,
@@ -221,7 +221,7 @@ const NOT_BY_CHOICE: &[&str] =
 
 impl Inflector {
     /// `None` if the spelling doesn't fit the class.
-    fn new(written: &str, kana: &str, class: Class) -> Option<Inflector> {
+    pub(crate) fn new(written: &str, kana: &str, class: Class) -> Option<Inflector> {
         let w = Inflector { written: written.to_owned(), kana: to_hiragana(kana), class };
         // Every class has a past.
         (w.inflect(&w.written, Form::Past).is_some() && w.inflect(&w.kana, Form::Past).is_some()).then_some(w)

@@ -188,7 +188,7 @@ pub fn RoundResults<Q: Clone + PartialEq + Send + Sync + 'static>(
                                     .into_iter()
                                     .map(|m| {
                                         // A sentence and its meaning get a line each.
-                                        let about = if m.answer.is_empty() { "block" } else { "" };
+                                        let about = if m.text.chars().count() > 8 { "block" } else { "" };
                                         let answer = (!m.answer.is_empty())
                                             .then(|| {
                                                 view! {
