@@ -8,7 +8,7 @@ use sabi_core::history::{MAX_EVENTS, ReviewEvent};
 use sabi_core::model::{DailyEntry, ExampleSentence};
 use sabi_core::quiz::QuizMode;
 use sabi_core::srs::SrsCard;
-use sabi_core::sync::Deletion;
+use sabi_core::sync::{Deletion, SettingsCopy};
 use serde::Serialize;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -289,6 +289,44 @@ pub async fn add_history(conn: &mut PgConnection, user: Uuid, events: &[ReviewEv
     Ok(())
 }
 
+/// Saves the shared settings unless the stored copy was changed at the
+/// same time or later. Returns whether they were saved.
+pub async fn upsert_settings(conn: &mut PgConnection, user: Uuid, copy: &SettingsCopy) -> ApiResult<bool> {
+    let written = sqlx::query(
+        "INSERT INTO user_settings (user_id, settings, updated_at) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE SET
+             settings = EXCLUDED.settings, updated_at = EXCLUDED.updated_at, change_seq = nextval('change_seq')
+         WHERE user_settings.updated_at < EXCLUDED.updated_at",
+    )
+    .bind(user)
+    .bind(copy.settings.to_string())
+    .bind(copy.updated_at)
+    .execute(conn)
+    .await?
+    .rows_affected()
+        > 0;
+    Ok(written)
+}
+
+/// The stored settings, if they changed after `cursor` (or `always`).
+pub async fn settings_since(conn: &mut PgConnection, user: Uuid, cursor: i64, always: bool) -> ApiResult<Option<SettingsCopy>> {
+    let row: Option<(String, i64)> =
+        sqlx::query_as("SELECT settings, updated_at FROM user_settings WHERE user_id = $1 AND (change_seq > $2 OR $3)")
+            .bind(user)
+            .bind(cursor)
+            .bind(always)
+            .fetch_optional(conn)
+            .await?;
+    row.map(|(text, updated_at)| {
+        let settings = serde_json::from_str(&text).map_err(|e| {
+            tracing::error!("stored settings: {e}");
+            AppError::internal()
+        })?;
+        Ok(SettingsCopy { updated_at, settings })
+    })
+    .transpose()
+}
+
 /// Highest change number for this user (the sync cursor).
 pub async fn cursor(conn: &mut PgConnection, user: Uuid) -> ApiResult<i64> {
     let (seq,): (i64,) = sqlx::query_as(
@@ -296,7 +334,8 @@ pub async fn cursor(conn: &mut PgConnection, user: Uuid) -> ApiResult<i64> {
              COALESCE((SELECT MAX(change_seq) FROM daily_entries WHERE user_id = $1), 0),
              COALESCE((SELECT MAX(change_seq) FROM card_reviews WHERE user_id = $1), 0),
              COALESCE((SELECT MAX(change_seq) FROM review_history WHERE user_id = $1), 0),
-             COALESCE((SELECT MAX(change_seq) FROM kanji_reviews WHERE user_id = $1), 0))",
+             COALESCE((SELECT MAX(change_seq) FROM kanji_reviews WHERE user_id = $1), 0),
+             COALESCE((SELECT MAX(change_seq) FROM user_settings WHERE user_id = $1), 0))",
     )
     .bind(user)
     .fetch_one(conn)

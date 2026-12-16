@@ -59,7 +59,8 @@ pub fn SyncPanel() -> impl IntoView {
             <form class="space-y-3" on:submit=on_submit>
                 <p class="text-[11px] text-zinc-500 dark:text-dim-400">
                     "Optional. Sign in to a Sabi no Nihongo server to keep your words in step across devices. "
-                    "Words in this browser are added to your account; nothing is deleted."
+                    "Words in this browser are added to your account; nothing is deleted. "
+                    "Settings such as furigana, round length and goals follow you too; the theme, voice and reminder stay with each device."
                 </p>
                 <div>
                     <label for="sync-server" class=LABEL>"Server address"</label>

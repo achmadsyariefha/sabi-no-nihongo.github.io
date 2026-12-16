@@ -67,7 +67,9 @@ pub struct AppState {
 
 impl AppState {
     pub fn load() -> Self {
-        let settings = RwSignal::new(storage::load::<Settings>(SETTINGS_KEY));
+        let mut saved = storage::load::<Settings>(SETTINGS_KEY);
+        saved.date_earlier_changes();
+        let settings = RwSignal::new(saved);
         let system_dark = theme::system_prefers_dark();
         let is_dark = Memo::new(move |_| settings.with(|s| s.theme.is_dark(system_dark)));
 
@@ -175,21 +177,27 @@ impl AppState {
         Effect::new(move |_| theme::apply_dark_class(self.is_dark.get()));
     }
 
+    /// Changes the settings, noting when if one that follows you to your
+    /// other devices changed (Phase 39).
+    fn change_settings(self, f: impl FnOnce(&mut Settings)) {
+        self.settings.update(|s| s.change(clock::now_ms(), f));
+    }
+
     /// Keeps the speech voice and speed in sync with the settings.
     pub fn sync_speech(self) {
         Effect::new(move |_| self.settings.with(|s| speech::configure(s.voice.clone(), s.speech_rate.rate())));
     }
 
     pub fn set_voice(self, voice: Option<String>) {
-        self.settings.update(|s| s.voice = voice);
+        self.change_settings(|s| s.voice = voice);
     }
 
     pub fn set_speech_rate(self, rate: SpeechRate) {
-        self.settings.update(|s| s.speech_rate = rate);
+        self.change_settings(|s| s.speech_rate = rate);
     }
 
     pub fn set_auto_play(self, on: bool) {
-        self.settings.update(|s| s.auto_play = on);
+        self.change_settings(|s| s.auto_play = on);
     }
 
     pub fn auto_play(self) -> bool {
@@ -201,11 +209,11 @@ impl AppState {
     }
 
     pub fn set_fill_blank_typed(self, on: bool) {
-        self.settings.update(|s| s.fill_blank_typed = on);
+        self.change_settings(|s| s.fill_blank_typed = on);
     }
 
     pub fn set_study_tab(self, tab: StudyTab) {
-        self.settings.update(|s| s.study_tab = tab);
+        self.change_settings(|s| s.study_tab = tab);
     }
 
     /// The grammar level chosen, if any.
@@ -214,7 +222,7 @@ impl AppState {
     }
 
     pub fn set_grammar_level(self, level: Option<u8>) {
-        self.settings.update(|s| s.grammar_level = level);
+        self.change_settings(|s| s.grammar_level = level);
     }
 
     pub fn study_goal(self) -> StudyGoal {
@@ -222,7 +230,7 @@ impl AppState {
     }
 
     pub fn set_study_goal(self, goal: StudyGoal) {
-        self.settings.update(|s| s.study_goal = goal);
+        self.change_settings(|s| s.study_goal = goal);
     }
 
     /// Questions in a round of a study quiz (Phase 37).
@@ -231,7 +239,7 @@ impl AppState {
     }
 
     pub fn set_round_length(self, length: RoundLength) {
-        self.settings.update(|s| s.round_length = length);
+        self.change_settings(|s| s.round_length = length);
     }
 
     /// Whether to show readings above kanji (Phase 36).
@@ -240,17 +248,17 @@ impl AppState {
     }
 
     pub fn set_furigana(self, on: bool) {
-        self.settings.update(|s| s.hide_furigana = !on);
+        self.change_settings(|s| s.hide_furigana = !on);
     }
 
     pub fn set_reminder(self, reminder: sabi_core::reminder::ReminderSettings) {
-        self.settings.update(|s| s.reminder = reminder);
+        self.change_settings(|s| s.reminder = reminder);
         crate::services::reminders::rearm(self);
     }
 
     pub fn toggle_theme(self) {
         let next = if self.is_dark.get_untracked() { Theme::Light } else { Theme::Dark };
-        self.settings.update(|s| s.theme = next);
+        self.change_settings(|s| s.theme = next);
     }
 
     pub fn daily_limit(self) -> DailyLimit {
@@ -258,7 +266,7 @@ impl AppState {
     }
 
     pub fn set_daily_limit(self, limit: DailyLimit) {
-        self.settings.update(|s| s.daily_limit = limit);
+        self.change_settings(|s| s.daily_limit = limit);
     }
 
     pub fn find(self, id: &str) -> Option<DailyEntry> {

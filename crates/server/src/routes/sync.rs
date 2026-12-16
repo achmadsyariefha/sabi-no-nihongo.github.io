@@ -5,6 +5,7 @@
 //! word and card the client sent, so the client always ends up agreeing.
 //! Review answers are only added; the client gets the ones it didn't send.
 //! Kanji cards (Phase 21) work like word cards, keyed by the kanji.
+//! Shared settings (Phase 39) are one copy per user; the later change wins.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,6 +22,8 @@ use crate::AppState;
 const MAX_ITEMS: usize = 10_000;
 /// Longest word id accepted in an answer.
 const MAX_ID: usize = 200;
+/// Largest settings copy accepted, as JSON.
+const MAX_SETTINGS: usize = 8 * 1024;
 
 /// The request with each word checked by the import rules, so one bad word
 /// can't be stored.
@@ -53,6 +56,11 @@ fn parse(raw: Value) -> ApiResult<Incoming> {
     if req.kanji_srs.keys().any(|k| !one_kanji(k)) || req.kanji_srs.values().any(|c| !c.ease.is_finite()) {
         return Err(AppError::bad_request("Invalid kanji card"));
     }
+    if let Some(copy) = &req.settings
+        && (copy.updated_at <= 0 || !copy.settings.is_object() || copy.settings.to_string().len() > MAX_SETTINGS)
+    {
+        return Err(AppError::bad_request("Invalid settings"));
+    }
     let now = now_ms();
     req.entries = items.into_iter().map(|v| db::clean_entry(v, now)).collect::<ApiResult<_>>()?;
     Ok(Incoming { req })
@@ -74,6 +82,9 @@ pub async fn sync(State(state): State<AppState>, AuthUser(user): AuthUser, Body(
     db::add_history(&mut tx, user, &req.history).await?;
     for (k, card) in &req.kanji_srs {
         db::upsert_kanji_card(&mut tx, user, k, card).await?;
+    }
+    if let Some(copy) = &req.settings {
+        db::upsert_settings(&mut tx, user, copy).await?;
     }
 
     let touched: Vec<String> = req.entries.iter().map(|e| e.id.clone()).chain(req.deleted.iter().map(|d| d.id.clone())).collect();
@@ -97,7 +108,9 @@ pub async fn sync(State(state): State<AppState>, AuthUser(user): AuthUser, Body(
     let rows = sqlx::query_as::<_, CardRow>(&sql).bind(user).bind(req.cursor).bind(&sent_kanji).fetch_all(&mut *tx).await?;
     let kanji_srs: BTreeMap<_, _> = rows.into_iter().map(CardRow::into_card).collect();
 
+    let settings = db::settings_since(&mut tx, user, req.cursor, req.settings.is_some()).await?;
+
     let cursor = db::cursor(&mut tx, user).await?;
     tx.commit().await?;
-    Ok(Json(SyncResponse { cursor, entries, deleted, srs, history, kanji_srs }))
+    Ok(Json(SyncResponse { cursor, entries, deleted, srs, history, kanji_srs, settings }))
 }

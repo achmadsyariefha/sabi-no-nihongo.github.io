@@ -217,12 +217,13 @@ struct Device {
     srs: Schedule,
     history: Vec<sabi_core::history::ReviewEvent>,
     kanji: Schedule,
+    settings: sabi_core::settings::Settings,
     state: SyncState,
 }
 
 impl Device {
     fn new() -> Self {
-        Self { entries: Vec::new(), srs: Schedule::new(), history: Vec::new(), kanji: Schedule::new(), state: SyncState::default() }
+        Self { entries: Vec::new(), srs: Schedule::new(), history: Vec::new(), kanji: Schedule::new(), settings: Default::default(), state: SyncState::default() }
     }
 
     fn add(&mut self, value: Value) {
@@ -233,14 +234,17 @@ impl Device {
         let mut req = sync::outgoing(&self.entries, &self.srs, &self.state, now);
         req.history = sync::outgoing_history(&self.history, &self.state);
         req.kanji_srs = sync::outgoing_kanji(&self.kanji, &self.state);
+        req.settings = sync::outgoing_settings(&self.settings, &self.state);
         let (status, body) = call(app, "POST", "/api/sync", Some(token), Some(serde_json::to_value(&req).unwrap())).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let mut res: SyncResponse = serde_json::from_value(body).unwrap();
         let received = std::mem::take(&mut res.history);
         let kanji = std::mem::take(&mut res.kanji_srs);
+        let settings = res.settings.take();
         let mut next = sync::apply(&mut self.entries, &mut self.srs, &self.state, res);
         next.history_sent = sync::apply_history(&mut self.history, &self.state, &req.history, received);
         sync::apply_kanji(&mut self.kanji, &mut next, kanji);
+        sync::apply_settings(&mut self.settings, &mut next, settings);
         self.state = next;
     }
 
@@ -365,6 +369,57 @@ async fn kanji_schedules_reach_every_device() {
     assert_eq!(body["kanjiSrs"]["学"]["lastReviewedAt"], 300, "the server's newer copy comes back");
 
     for bad in [json!({ "cursor": 0, "kanjiSrs": { "ab": {} } }), json!({ "cursor": 0, "kanjiSrs": { "食べ": {} } })] {
+        assert_eq!(call(&app, "POST", "/api/sync", Some(&token), Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn settings_follow_you() {
+    use sabi_core::settings::{RoundLength, Theme};
+    let Some(app) = app().await else { return };
+    let token = new_user(&app).await;
+
+    let mut laptop = Device::new();
+    laptop.settings.change(100, |s| {
+        s.round_length = RoundLength(20);
+        s.theme = Theme::Dark;
+    });
+    laptop.sync(&app, &token, 10).await;
+
+    let mut phone = Device::new();
+    phone.settings.change(50, |s| s.hide_furigana = true);
+    phone.sync(&app, &token, 20).await;
+    assert_eq!(phone.settings.round_length, RoundLength(20), "the laptop's later change wins");
+    assert!(!phone.settings.hide_furigana);
+    assert_eq!(phone.settings.theme, Theme::System, "the theme stays on each device");
+    assert_eq!(sync::outgoing_settings(&phone.settings, &phone.state), None, "nothing left to send");
+
+    phone.settings.change(300, |s| s.hide_furigana = true);
+    phone.sync(&app, &token, 30).await;
+    laptop.sync(&app, &token, 40).await;
+    assert!(laptop.settings.hide_furigana, "the phone's change reaches the laptop");
+    assert_eq!(laptop.settings.round_length, RoundLength(20));
+
+    // An older copy doesn't replace a newer one; settings from a newer
+    // version of the app are kept as they are.
+    let old = json!({ "cursor": 0, "settings": { "updatedAt": 200, "settings": { "roundLength": 10 } } });
+    let (status, body) = call(&app, "POST", "/api/sync", Some(&token), Some(old)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["settings"]["updatedAt"], 300, "the server's newer copy comes back");
+    let newer = json!({ "cursor": 0, "settings": { "updatedAt": 400, "settings": { "roundLength": 0, "pitch": "on" } } });
+    let (_, body) = call(&app, "POST", "/api/sync", Some(&token), Some(newer)).await;
+    assert_eq!(body["settings"]["settings"]["pitch"], "on");
+    laptop.sync(&app, &token, 50).await;
+    assert_eq!(laptop.settings.round_length, RoundLength(0));
+    assert!(!laptop.settings.hide_furigana, "not in that copy, so back to the default");
+    assert_eq!(laptop.settings.shared().newer["pitch"], "on", "passed on unchanged");
+
+    let big = "x".repeat(9000);
+    for bad in [
+        json!({ "cursor": 0, "settings": { "updatedAt": 0, "settings": {} } }),
+        json!({ "cursor": 0, "settings": { "updatedAt": 500, "settings": [1] } }),
+        json!({ "cursor": 0, "settings": { "updatedAt": 500, "settings": { "a": big } } }),
+    ] {
         assert_eq!(call(&app, "POST", "/api/sync", Some(&token), Some(bad)).await.0, StatusCode::BAD_REQUEST);
     }
 }
