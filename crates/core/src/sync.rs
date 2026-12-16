@@ -57,6 +57,8 @@ pub struct SyncRequest {
     pub history: Vec<ReviewEvent>,
     /// Kanji cards that differ from what the server has (see [`outgoing_kanji`]).
     pub kanji_srs: BTreeMap<String, SrsCard>,
+    /// Word form cards (Phase 42) that differ from what the server has.
+    pub form_srs: BTreeMap<String, SrsCard>,
     /// The shared settings, if changed since the server last had them.
     pub settings: Option<SettingsCopy>,
 }
@@ -72,6 +74,8 @@ pub struct SyncResponse {
     pub history: Vec<ReviewEvent>,
     /// Kanji cards changed since the cursor, and the server's copy of each one sent.
     pub kanji_srs: BTreeMap<String, SrsCard>,
+    /// Word form cards changed since the cursor, and the server's copy of each one sent.
+    pub form_srs: BTreeMap<String, SrsCard>,
     /// The server's settings, if they changed since the cursor or some were sent.
     pub settings: Option<SettingsCopy>,
 }
@@ -89,6 +93,8 @@ pub struct SyncState {
     pub history_sent: i64,
     /// Kanji → `lastReviewedAt` (0 if never) the server has.
     pub kanji_srs: BTreeMap<String, i64>,
+    /// Word form card → `lastReviewedAt` (0 if never) the server has.
+    pub form_srs: BTreeMap<String, i64>,
     /// `updated_at` of the settings the server has; 0 for none.
     pub settings: i64,
 }
@@ -114,9 +120,11 @@ pub fn outgoing(entries: &[DailyEntry], srs: &Schedule, state: &SyncState, now_m
             .filter(|(id, card)| local_ids.contains(id.as_str()) && state.srs.get(*id) != Some(&reviewed_at(card)))
             .map(|(id, card)| (id.clone(), card.clone()))
             .collect(),
-        // Filled in separately (outgoing_history, outgoing_kanji, outgoing_settings).
+        // Filled in separately (outgoing_history, outgoing_kanji,
+        // outgoing_forms, outgoing_settings).
         history: Vec::new(),
         kanji_srs: BTreeMap::new(),
+        form_srs: BTreeMap::new(),
         settings: None,
     }
 }
@@ -159,25 +167,42 @@ pub fn apply(entries: &mut Vec<DailyEntry>, srs: &mut Schedule, state: &SyncStat
     next
 }
 
+/// Cards that differ from what the server last confirmed (`sent`).
+fn outgoing_cards(cards: &Schedule, sent: &BTreeMap<String, i64>) -> BTreeMap<String, SrsCard> {
+    cards.iter().filter(|(k, card)| sent.get(*k) != Some(&reviewed_at(card))).map(|(k, card)| (k.clone(), card.clone())).collect()
+}
+
+/// Merges cards from the server into `cards` and records them in `sent`.
+/// A local card reviewed later is kept, and goes out next time.
+fn apply_cards(cards: &mut Schedule, sent: &mut BTreeMap<String, i64>, received: BTreeMap<String, SrsCard>) {
+    for (k, card) in received {
+        sent.insert(k.clone(), reviewed_at(&card));
+        if !cards.get(&k).is_some_and(|c| reviewed_at(c) > reviewed_at(&card)) {
+            cards.insert(k, card);
+        }
+    }
+}
+
 /// Kanji cards that differ from what the server last confirmed.
 pub fn outgoing_kanji(kanji: &Schedule, state: &SyncState) -> BTreeMap<String, SrsCard> {
-    kanji
-        .iter()
-        .filter(|(k, card)| state.kanji_srs.get(*k) != Some(&reviewed_at(card)))
-        .map(|(k, card)| (k.clone(), card.clone()))
-        .collect()
+    outgoing_cards(kanji, &state.kanji_srs)
 }
 
 /// Merges kanji cards from the server into `kanji` and records them in
 /// `next` (the state [`apply`] returned). A local card reviewed later is
 /// kept, and goes out next time.
 pub fn apply_kanji(kanji: &mut Schedule, next: &mut SyncState, received: BTreeMap<String, SrsCard>) {
-    for (k, card) in received {
-        next.kanji_srs.insert(k.clone(), reviewed_at(&card));
-        if !kanji.get(&k).is_some_and(|c| reviewed_at(c) > reviewed_at(&card)) {
-            kanji.insert(k, card);
-        }
-    }
+    apply_cards(kanji, &mut next.kanji_srs, received);
+}
+
+/// Word form cards that differ from what the server last confirmed.
+pub fn outgoing_forms(forms: &Schedule, state: &SyncState) -> BTreeMap<String, SrsCard> {
+    outgoing_cards(forms, &state.form_srs)
+}
+
+/// Merges word form cards from the server, as [`apply_kanji`] does.
+pub fn apply_forms(forms: &mut Schedule, next: &mut SyncState, received: BTreeMap<String, SrsCard>) {
+    apply_cards(forms, &mut next.form_srs, received);
 }
 
 /// The shared settings, if they changed since the server last had them.
@@ -264,6 +289,7 @@ mod tests {
             srs: BTreeMap::new(),
             history_sent: 0,
             kanji_srs: BTreeMap::new(),
+            form_srs: BTreeMap::new(),
             settings: 0,
         }
     }

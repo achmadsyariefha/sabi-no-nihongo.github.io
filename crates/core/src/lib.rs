@@ -14,6 +14,7 @@ pub mod examples;
 pub mod jlpt;
 pub mod export;
 pub mod furigana;
+pub mod form_cards;
 pub mod grammar;
 pub mod grammar_quiz;
 pub mod history;

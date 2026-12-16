@@ -13,7 +13,7 @@ use sabi_core::review::{Mark, ReviewSession};
 use sabi_core::srs::{self, Rating, Schedule};
 use sabi_core::model::{self, DraftError};
 use sabi_core::settings::{RoundLength, Settings, SpeechRate, StudyGoal, StudyTab, Theme};
-use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, grammar, lists, tags};
+use sabi_core::{DailyEntry, DailyLimit, DateKey, EntryDraft, StreakStats, form_cards, grammar, lists, tags};
 
 use crate::services::{clock, ids, speech, storage, theme};
 use crate::sync::SyncSignals;
@@ -26,6 +26,7 @@ const REVIEW_SESSION_KEY: &str = "sabi.reviewSession.v1";
 const SRS_KEY: &str = "sabi.srs.v1";
 const HISTORY_KEY: &str = "sabi.reviewHistory.v1";
 const KANJI_SRS_KEY: &str = "sabi.kanjiSrs.v1";
+const FORM_SRS_KEY: &str = "sabi.formSrs.v1";
 
 #[derive(Clone, Copy)]
 pub struct AppState {
@@ -53,6 +54,8 @@ pub struct AppState {
     pub srs: RwSignal<Schedule>,
     /// SM-2 schedule per kanji (Phase 20); kept on this device and in backups.
     pub kanji_srs: RwSignal<Schedule>,
+    /// Word form cards (Phase 42), by `sabi_core::form_cards::key`.
+    pub form_srs: RwSignal<Schedule>,
     /// Words due by the end of today.
     pub due_count: Memo<usize>,
     /// Answers given today, in reviews and every quiz.
@@ -123,6 +126,10 @@ impl AppState {
                 }
             });
         });
+        let mut forms: Schedule = storage::load_map(FORM_SRS_KEY);
+        entries.with_untracked(|list| form_cards::prune(&mut forms, list));
+        let form_srs = RwSignal::new(forms);
+        Effect::new(move |_| form_srs.with(|s| storage::save(FORM_SRS_KEY, s)));
         let due_count = Memo::new(move |_| {
             let cutoff = clock::start_of_day_ms(today.get().next());
             entries.with(|list| srs_signal.with(|s| srs::due_count(list, s, cutoff)))
@@ -149,6 +156,7 @@ impl AppState {
             backup_open: RwSignal::new(false),
             srs: srs_signal,
             kanji_srs,
+            form_srs,
             due_count,
             answers_today,
             celebrate: RwSignal::new(0),
@@ -400,6 +408,26 @@ impl AppState {
         self.record_quiz_answer(history::form_event_id(form), correct);
     }
 
+    /// A word form quiz answer about one of your words: a miss also makes
+    /// (or starts over) its review card (Phase 42).
+    pub fn record_word_form_answer(self, word_id: &str, form: Form, correct: bool) {
+        self.record_form_answer(form, correct);
+        if !correct {
+            self.form_srs.update(|s| form_cards::missed(s, word_id, form, clock::now_ms()));
+        }
+    }
+
+    /// Answers a word form card on the Review page. Counts toward the form's
+    /// score, today's answers and the streak, like a quiz answer.
+    pub fn review_form_card(self, key: &str, form: Form, correct: bool) {
+        let rating = if correct { Rating::Pass } else { Rating::Fail };
+        self.form_srs.update(|s| {
+            let card = s.get(key).cloned().unwrap_or_default().review(rating, clock::now_ms());
+            s.insert(key.to_owned(), card);
+        });
+        self.record_form_answer(form, correct);
+    }
+
     /// The same for a listening answer (Phase 33) about a word's id or a
     /// grammar point's tag.
     pub fn record_listening_answer(self, key: &str, correct: bool) {
@@ -475,6 +503,13 @@ impl AppState {
                 self.kanji_srs.set(kanji);
             }
         }
+        if !extras.form_srs.is_empty() {
+            let mut forms = self.form_srs.get_untracked();
+            restored.forms = self.entries.with_untracked(|list| backup::merge_form_srs(&mut forms, &extras.form_srs, list));
+            if restored.forms > 0 {
+                self.form_srs.set(forms);
+            }
+        }
         restored
     }
 
@@ -486,6 +521,7 @@ impl AppState {
             custom_tags: self.custom_tags.get_untracked(),
             review_log: self.review_log.get_untracked(),
             kanji_srs: self.kanji_srs.get_untracked(),
+            form_srs: self.form_srs.get_untracked(),
         }
     }
 
@@ -501,7 +537,8 @@ impl AppState {
         self.history.set(Vec::new());
         self.srs.set(Schedule::new());
         self.kanji_srs.set(Schedule::new());
-        for key in [ENTRIES_KEY, CUSTOM_TAGS_KEY, REVIEW_LOG_KEY, SRS_KEY, HISTORY_KEY, KANJI_SRS_KEY] {
+        self.form_srs.set(Schedule::new());
+        for key in [ENTRIES_KEY, CUSTOM_TAGS_KEY, REVIEW_LOG_KEY, SRS_KEY, HISTORY_KEY, KANJI_SRS_KEY, FORM_SRS_KEY] {
             storage::remove(&format!("{key}.backup"));
         }
     }

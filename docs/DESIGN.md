@@ -385,6 +385,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **39 — Sync your settings** | Furigana, round length, goals, speech speed and other learner settings follow you between devices; the latest change wins (see §46) |
 | **40 — Particles** | 11 particles with 57 example sentences, and a quiz on which fills a gap (see §47) |
 | **41 — Mixed practice** | One round on Today mixing grammar, word forms, numbers, verb pairs and particles, weaker ones first (see §48) |
+| **42 — Word form cards** | Forms you miss in a quiz come back on the Review page as SM-2 cards until known; synced and backed up (see §49) |
 
 ---
 
@@ -818,6 +819,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Answers | The same history ids as each quiz (§31, §39, §42, §45, §47), so they count toward its scores, today's study goal and the streak; there is no separate mixed score |
 | Views | Fill the gap (grammar, verb pairs, particles: `core::mixed::Choice`) or type the answer (word forms, numbers, checked as in their quizzes). Rounds as in §44; going over what was missed asks those questions again |
 
-## 49. Open questions
+## 49. Word form cards (Phase 42)
+
+| Concern | Choice |
+|---|---|
+| What | A form missed in the word form quiz or mixed practice (食べる, polite past) becomes a card, reviewed on the Review page under **Word forms to review** by typing the form, as in the quiz |
+| Key | `"<word id>/<form id>"` (`core::form_cards::key`), in its own schedule `sabi.formSrs.v1`, apart from the words' schedule: knowing 食べる is a different thing from knowing 食べませんでした |
+| Schedule | SM-2 as for words: a miss is due again in 10 minutes, then 1 day, 6 days, × ease. A card whose interval reaches 21 days is **known** and not asked again. Missing the form in a quiz starts the card over (once: a card already starting over isn't penalized twice) |
+| Answers | Reviewing a card also records a `form:` answer (§39), so it counts toward that form's score, the study goal and the streak |
+| Sync | `formSrs` in the sync request and response, table `form_reviews` (migration 0006), whichever card was reviewed later wins, as for kanji cards. Not tied to `daily_entries`: the app drops cards of deleted words when it loads. The server accepts only keys that read (`form_cards::parse_key`) |
+| Backup | `formSrs` in full backups (cards of words in the backup only); restoring takes a card unless the one here was reviewed later |
+
+## 50. Open questions
 
 None blocking. Decisions are recorded in §1.1.

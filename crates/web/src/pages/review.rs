@@ -9,6 +9,7 @@ use sabi_core::sentence::{self, BuildSentence, FillBlank};
 use sabi_core::srs::{self, Rating};
 use wasm_bindgen::JsCast;
 
+use crate::components::form_cards::FormCardsPanel;
 use crate::components::audio_settings::AudioSettings;
 use crate::components::empty_state::EmptyState;
 use crate::components::heatmap::{Heatmap, Palette};
@@ -880,6 +881,7 @@ pub fn ReviewPage() -> impl IntoView {
                 <FuriganaToggle />
             </div>
             {main}
+            <FormCardsPanel />
             <Show when=move || state.entries.with(|l| !l.is_empty())>
                 <ReviewStatsPanel />
             </Show>

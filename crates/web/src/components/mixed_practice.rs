@@ -244,7 +244,7 @@ fn MixedQuiz() -> impl IntoView {
     let record = move |ask: &Ask, right: bool| {
         rounds.answer(ask.clone(), right);
         match ask {
-            Ask::Form(_, form) => state.record_form_answer(*form, right),
+            Ask::Form(w, form) => state.record_word_form_answer(&w.id, *form, right),
             Ask::Number(item) => state.record_number_answer(*item, right),
             _ => {
                 if let Some(c) = choice.get_untracked() {

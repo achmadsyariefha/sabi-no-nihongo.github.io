@@ -9,6 +9,7 @@ pub mod entry_card;
 pub mod entry_form;
 pub mod footer;
 pub mod heatmap;
+pub mod form_cards;
 pub mod forms_study;
 pub mod furigana;
 pub mod grammar_quiz;

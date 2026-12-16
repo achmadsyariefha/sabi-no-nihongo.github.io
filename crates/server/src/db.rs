@@ -200,21 +200,33 @@ pub async fn upsert_card(conn: &mut PgConnection, user: Uuid, entry_id: &str, c:
 }
 
 pub const KANJI_COLUMNS: &str = "kanji AS entry_id, interval, ease, repetitions, lapses, due_at, last_reviewed_at";
+pub const FORM_COLUMNS: &str = "card AS entry_id, interval, ease, repetitions, lapses, due_at, last_reviewed_at";
 
 /// Saves a kanji card unless the stored one was reviewed later.
 pub async fn upsert_kanji_card(conn: &mut PgConnection, user: Uuid, kanji: &str, c: &SrsCard) -> ApiResult<bool> {
+    upsert_keyed_card(conn, "kanji_reviews", "kanji", user, kanji, c).await
+}
+
+/// Saves a word form card (Phase 42) unless the stored one was reviewed later.
+pub async fn upsert_form_card(conn: &mut PgConnection, user: Uuid, key: &str, c: &SrsCard) -> ApiResult<bool> {
+    upsert_keyed_card(conn, "form_reviews", "card", user, key, c).await
+}
+
+/// `table` and `column` are always one of the fixed names above.
+async fn upsert_keyed_card(conn: &mut PgConnection, table: &str, column: &str, user: Uuid, key: &str, c: &SrsCard) -> ApiResult<bool> {
     let n = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
-    let written = sqlx::query(
-        "INSERT INTO kanji_reviews (user_id, kanji, interval, ease, repetitions, lapses, due_at, last_reviewed_at)
+    let sql = format!(
+        "INSERT INTO {table} (user_id, {column}, interval, ease, repetitions, lapses, due_at, last_reviewed_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT (user_id, kanji) DO UPDATE SET
+         ON CONFLICT (user_id, {column}) DO UPDATE SET
              interval = EXCLUDED.interval, ease = EXCLUDED.ease, repetitions = EXCLUDED.repetitions,
              lapses = EXCLUDED.lapses, due_at = EXCLUDED.due_at, last_reviewed_at = EXCLUDED.last_reviewed_at,
              change_seq = nextval('change_seq')
-         WHERE COALESCE(kanji_reviews.last_reviewed_at, 0) <= COALESCE(EXCLUDED.last_reviewed_at, 0)",
-    )
+         WHERE COALESCE({table}.last_reviewed_at, 0) <= COALESCE(EXCLUDED.last_reviewed_at, 0)"
+    );
+    let written = sqlx::query(&sql)
     .bind(user)
-    .bind(kanji)
+    .bind(key)
     .bind(n(c.interval))
     .bind(c.ease)
     .bind(n(c.repetitions))
@@ -335,6 +347,7 @@ pub async fn cursor(conn: &mut PgConnection, user: Uuid) -> ApiResult<i64> {
              COALESCE((SELECT MAX(change_seq) FROM card_reviews WHERE user_id = $1), 0),
              COALESCE((SELECT MAX(change_seq) FROM review_history WHERE user_id = $1), 0),
              COALESCE((SELECT MAX(change_seq) FROM kanji_reviews WHERE user_id = $1), 0),
+             COALESCE((SELECT MAX(change_seq) FROM form_reviews WHERE user_id = $1), 0),
              COALESCE((SELECT MAX(change_seq) FROM user_settings WHERE user_id = $1), 0))",
     )
     .bind(user)
