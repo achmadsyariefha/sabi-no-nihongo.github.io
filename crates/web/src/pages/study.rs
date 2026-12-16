@@ -17,6 +17,7 @@ use crate::components::kanji_study::KanjiStudy;
 use crate::components::list_picker::ListNameInput;
 use crate::components::listening_study::ListeningStudy;
 use crate::components::numbers_study::NumbersStudy;
+use crate::components::particles_study::ParticlesStudy;
 use crate::components::study_overview::StudyOverview;
 use crate::components::verb_pairs_study::VerbPairsStudy;
 use crate::services::dictionary;
@@ -358,7 +359,7 @@ fn JlptWords() -> impl IntoView {
 
 /// The Study page: JLPT words by level (Phase 14), your kanji (Phase 17),
 /// grammar notes (Phase 27), word forms (Phase 28), listening (Phase 33),
-/// numbers (Phase 35) and verb pairs (Phase 38), with an overview of them all (Phase 30). Opens on the part you were last on.
+/// numbers (Phase 35), verb pairs (Phase 38) and particles (Phase 40), with an overview of them all (Phase 30). Opens on the part you were last on.
 #[component]
 pub fn StudyPage() -> impl IntoView {
     let state = use_app_state();
@@ -391,6 +392,7 @@ pub fn StudyPage() -> impl IntoView {
                             StudyTab::Listening => "Listening",
                             StudyTab::Numbers => "Numbers and counters",
                             StudyTab::Pairs => "Verb pairs",
+                            StudyTab::Particles => "Particles",
                         }}
                     </h1>
                 </div>
@@ -403,6 +405,7 @@ pub fn StudyPage() -> impl IntoView {
                     {tab(StudyTab::Listening, "Listening")}
                     {tab(StudyTab::Numbers, "Numbers")}
                     {tab(StudyTab::Pairs, "Verb pairs")}
+                    {tab(StudyTab::Particles, "Particles")}
                 </div>
             </div>
             {move || match view.get() {
@@ -414,6 +417,7 @@ pub fn StudyPage() -> impl IntoView {
                 StudyTab::Listening => view! { <ListeningStudy /> }.into_any(),
                 StudyTab::Numbers => view! { <NumbersStudy /> }.into_any(),
                 StudyTab::Pairs => view! { <VerbPairsStudy /> }.into_any(),
+                StudyTab::Particles => view! { <ParticlesStudy /> }.into_any(),
             }}
         </div>
     }

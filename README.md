@@ -64,7 +64,9 @@ To manage a list, choose it in the Vault: **Rename** changes its name on every w
 
 **Verb pairs** (Study → Verb pairs) sets 39 pairs such as 開く and 開ける side by side: one for what happens by itself, with が, and one for what someone does to something, with を. Tap a pair for an example of each, with a **Listen** button. **Quiz me** shows a sentence with a gap and asks which verb fits; the particle before it is the clue.
 
-The word form, grammar, listening, number and verb pair quizzes run in **rounds** of 10 or 20 questions, or with no end; choose at the top of the quiz. A round ends with your score, what you missed, and a button to practise just those.
+**Particles** (Study → Particles) lists 11 particles (は, が, を, に, で, へ, と, から, まで, も, の), each with what it does and five or six example sentences. **Quiz me** shows a sentence with a gap and four particles to choose from, then says why the right one fits. Where two particles both fit, as in 学校に行く and 学校へ行く, the note says so and the other one isn't among the choices.
+
+The word form, grammar, listening, number, verb pair and particle quizzes run in **rounds** of 10 or 20 questions, or with no end; choose at the top of the quiz. A round ends with your score, what you missed, and a button to practise just those.
 
 **Furigana** puts readings in small kana above the kanji in your words and their examples, grammar sentences and the daily proverb. The **Furigana** button on Today, the Vault, Review and Study → Grammar turns it off, which shows readings beside the text instead; with sync, the choice follows you to your other devices. It is made from the readings you saved: an example sentence without its own reading gets furigana only on the word it was saved for. Where the app can't tell which kana belong to which kanji, it shows the reading beside the text. **Type reading** questions never show it.
 

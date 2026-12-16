@@ -383,6 +383,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **37 — Quiz rounds** | Study quizzes of 10 or 20 questions or no end, with results and a round of what was missed (see §44) |
 | **38 — Verb pairs** | 39 pairs like 開く・開ける with an example each, and a quiz on which fits a sentence (see §45) |
 | **39 — Sync your settings** | Furigana, round length, goals, speech speed and other learner settings follow you between devices; the latest change wins (see §46) |
+| **40 — Particles** | 11 particles with 57 example sentences, and a quiz on which fills a gap (see §47) |
 
 ---
 
@@ -770,7 +771,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| Where | The word form, grammar, listening, number and verb pair (§45) quizzes. Reviews end on their own, when nothing is due |
+| Where | The word form, grammar, listening, number, verb pair (§45) and particle (§47) quizzes. Reviews end on their own, when nothing is due |
 | Length | `Settings::round_length`: 10 (default), 20 or no end, one choice for all of them; synced since Phase 39 (§46). Changing it on the way keeps the answers so far |
 | State | `core::rounds::Round`, in memory only. Every answer is in the review history already, so leaving early loses nothing but the results |
 | Missed | Each question once, in order. Going over them asks exactly those, whatever the length, with any choices in a new order; what is missed again can be gone over again. These answers count like any other |
@@ -796,6 +797,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Newer versions | Settings this version doesn't know are kept in the copy (`shared_newer`) and passed on, so an older device doesn't erase them. A copy this version can't read leaves its settings as they were |
 | Backups | Settings aren't in the JSON backup, as before |
 
-## 47. Open questions
+## 47. Particles (Phase 40)
+
+| Concern | Choice |
+|---|---|
+| Data | `core::particles`, written for this app: 11 particles (は, が, を, に, で, へ, と, から, まで, も, の) with what each does, and 57 sentences in kana for furigana, each with a note on why its particle fits |
+| Choices | Four, the right one and three listed with the sentence. Two particles often both fit (学校に行く, 学校へ行く; 友達に会う, 友達と会う), so the wrong ones are chosen by hand for each sentence, never drawn at random, and the note names the other one that fits |
+| Answers | History events with the id `particle:<key>`, as in §31 and §45, scored per particle with `core::score`: a weak particle comes up more often, then any of its sentences, never the same one twice running. Rounds keep the sentence, so going over the missed ones asks those sentences |
+| Checks | A test checks each sentence: the gap is its particle, the wrong ones are other particles, the reading lines up for furigana |
+| Where | A Particles tab on the Study page, a card on the Overview, a tile in Your progress, and rounds as in §44 |
+
+## 48. Open questions
 
 None blocking. Decisions are recorded in §1.1.
