@@ -389,6 +389,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **43 — Mistakes notebook** | What you missed last time in the grammar, form, number, verb pair and particle quizzes, with a round to practise them (see §50) |
 | **44 — Form cards on Today** | Word form cards due today show in Today's due banner (with **Review forms**), on the Word reviews overview card and in the reminder's count (see §49) |
 | **45 — Sentence building** | Study → Sentences: the app's own grammar, particle and verb pair sentences cut into word pieces with furigana, to tap into order (see §51) |
+| **46 — Weekly summary** | **This week** on the Review page: the last 7 days next to the 7 before, by quiz, and what was missed most (see §52) |
 
 ---
 
@@ -853,6 +854,15 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Ids | `build:` and `g-<point>-<n>`, `p-<sentence>` or `v-<pair>-<n>`; scores are kept per sentence, missed or untried ones weigh more, and the last 30 asked wait. Example numbers count from 1 in the order written, so new examples go at the end |
 | Elsewhere | An overview card and a **Sentence building** tile under Your progress. Not in mixed practice or the mistakes notebook, which work by topic (§50). The Review page's **Build the sentence** (Phase 15) stays: it uses Tatoeba sentences of your saved words, cut by `sentence::pieces` |
 
-## 52. Open questions
+## 52. Weekly summary (Phase 46)
+
+| Concern | Choice |
+|---|---|
+| What | **This week** on the Review page, under the word form cards and above Your progress: answers, percent right, days studied (of 7) and new words, each against the week before; percent right for each quiz with answers in either week; the three things missed most this week. Hidden with nothing in either week |
+| Weeks | The last 7 days to today and the 7 before, not calendar weeks, so it is never a half-empty week. Days are local, as for the streak |
+| Answers | `core::weekly::weekly` sorts answers as the Review page's figures do (`Quiz::of`): words (reviews and word quizzes), kanji, grammar, forms, listening, numbers, verb pairs, particles and sentence building. Answers this version doesn't know are left out |
+| Missed most | This week's answers by quiz and topic with a miss, most misses first, then the worst share; named as the figures name them. Nothing new is stored or synced |
+
+## 53. Open questions
 
 None blocking. Decisions are recorded in §1.1.

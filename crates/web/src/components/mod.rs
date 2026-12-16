@@ -35,3 +35,4 @@ pub mod study_overview;
 pub mod sync_panel;
 pub mod tag_picker;
 pub mod verb_pairs_study;
+pub mod weekly;
