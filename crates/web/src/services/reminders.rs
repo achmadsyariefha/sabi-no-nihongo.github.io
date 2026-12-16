@@ -23,7 +23,8 @@ fn todo(state: AppState) -> Todo {
     let study = state.settings.with_untracked(|s| s.study_goal.count()).unwrap_or(0);
     Todo {
         words_left: goal.saturating_sub(logged),
-        due: state.due_count.get_untracked(),
+        // Word form cards are cards to review too (Phase 44).
+        due: state.due_count.get_untracked() + state.form_due_count.get_untracked(),
         answers_left: study.saturating_sub(state.answers_today.get_untracked()) as usize,
     }
 }

@@ -58,6 +58,10 @@ pub struct AppState {
     pub form_srs: RwSignal<Schedule>,
     /// Words due by the end of today.
     pub due_count: Memo<usize>,
+    /// Word form cards due by the end of today (Phase 44).
+    pub form_due_count: Memo<usize>,
+    /// Set to open the word form review when the Review page shows.
+    pub open_form_review: RwSignal<bool>,
     /// Answers given today, in reviews and every quiz.
     pub answers_today: Memo<u32>,
     /// Bumped to fire confetti.
@@ -135,6 +139,11 @@ impl AppState {
             entries.with(|list| srs_signal.with(|s| srs::due_count(list, s, cutoff)))
         });
 
+        let form_due_count = Memo::new(move |_| {
+            let cutoff = clock::start_of_day_ms(today.get().next());
+            entries.with(|list| form_srs.with(|s| form_cards::progress(list, s, cutoff).due))
+        });
+
         let answers_today = Memo::new(move |_| {
             let day = today.get();
             let (start, end) = (clock::start_of_day_ms(day), clock::start_of_day_ms(day.next()));
@@ -158,6 +167,8 @@ impl AppState {
             kanji_srs,
             form_srs,
             due_count,
+            form_due_count,
+            open_form_review: RwSignal::new(false),
             answers_today,
             celebrate: RwSignal::new(0),
             sync: SyncSignals::load(),
