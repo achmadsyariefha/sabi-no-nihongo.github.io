@@ -384,6 +384,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **38 — Verb pairs** | 39 pairs like 開く・開ける with an example each, and a quiz on which fits a sentence (see §45) |
 | **39 — Sync your settings** | Furigana, round length, goals, speech speed and other learner settings follow you between devices; the latest change wins (see §46) |
 | **40 — Particles** | 11 particles with 57 example sentences, and a quiz on which fills a gap (see §47) |
+| **41 — Mixed practice** | One round on Today mixing grammar, word forms, numbers, verb pairs and particles, weaker ones first (see §48) |
 
 ---
 
@@ -771,7 +772,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| Where | The word form, grammar, listening, number, verb pair (§45) and particle (§47) quizzes. Reviews end on their own, when nothing is due |
+| Where | The word form, grammar, listening, number, verb pair (§45) and particle (§47) quizzes, and mixed practice (§48). Reviews end on their own, when nothing is due |
 | Length | `Settings::round_length`: 10 (default), 20 or no end, one choice for all of them; synced since Phase 39 (§46). Changing it on the way keeps the answers so far |
 | State | `core::rounds::Round`, in memory only. Every answer is in the review history already, so leaving early loses nothing but the results |
 | Missed | Each question once, in order. Going over them asks exactly those, whatever the length, with any choices in a new order; what is missed again can be gone over again. These answers count like any other |
@@ -807,6 +808,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Checks | A test checks each sentence: the gap is its particle, the wrong ones are other particles, the reading lines up for furigana |
 | Where | A Particles tab on the Study page, a card on the Overview, a tile in Your progress, and rounds as in §44 |
 
-## 48. Open questions
+## 48. Mixed practice (Phase 41)
+
+| Concern | Choice |
+|---|---|
+| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs and particles. Kanji and listening stay in their own quizzes: listening needs sound on, and the kanji quiz is about your saved words |
+| Which kind | `core::mixed::next_kind`: each kind that can be asked weighs 1, or 2 if it has weak items (under 80% of its last 5), and never the kind just asked. Word forms count only once the dictionary is loaded and you have a verb or adjective |
+| Which question | Each kind's own pick, as in its quiz: grammar at the level chosen in Study → Grammar, basic word forms, any number set, and particles not asked lately |
+| Answers | The same history ids as each quiz (§31, §39, §42, §45, §47), so they count toward its scores, today's study goal and the streak; there is no separate mixed score |
+| Views | Fill the gap (grammar, verb pairs, particles: `core::mixed::Choice`) or type the answer (word forms, numbers, checked as in their quizzes). Rounds as in §44; going over what was missed asks those questions again |
+
+## 49. Open questions
 
 None blocking. Decisions are recorded in §1.1.
