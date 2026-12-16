@@ -388,6 +388,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **42 — Word form cards** | Forms you miss in a quiz come back on the Review page as SM-2 cards until known; synced and backed up (see §49) |
 | **43 — Mistakes notebook** | What you missed last time in the grammar, form, number, verb pair and particle quizzes, with a round to practise them (see §50) |
 | **44 — Form cards on Today** | Word form cards due today show in Today's due banner (with **Review forms**), on the Word reviews overview card and in the reminder's count (see §49) |
+| **45 — Sentence building** | Study → Sentences: the app's own grammar, particle and verb pair sentences cut into word pieces with furigana, to tap into order (see §51) |
 
 ---
 
@@ -842,6 +843,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Granularity | Answers are kept by topic (a point, a form, a number item or set, a pair, a particle), not by question (§39, §45, §47), so the notebook lists topics. No new data is stored or synced: it is worked out from the answer history |
 | Practice | A mixed practice round (§48) of a fresh question about each topic, the latest first, at most 20: `grammar_quiz::about`, `numbers::about`, a random example of the pair or sentence of the particle, and a form for one of your words that has it (the dictionary is loaded first). **New round** builds it again from what is still in the notebook; going over what was missed works as in §44 |
 
-## 51. Open questions
+## 51. Sentence building (Phase 45)
+
+| Concern | Choice |
+|---|---|
+| What | Study → Sentences: the English, then the sentence's pieces shuffled; tap them into order, **Check**, and see the sentence with furigana, where it comes from and **Listen**. Runs in rounds (§44) |
+| Sentences | `core::building::lines`: every grammar example, particle sentence and verb pair example (brackets removed) that cuts into 3 to 7 pieces with more than one kind of piece: 254 (118, 58, 78) |
+| Pieces | Their readings are written words apart, so `building::pieces` aligns the furigana (§43) and cuts where the reading has a space or a comma; punctuation stays with the word before. A kanji run read across two words (毎朝新聞) stays whole. More than 7 pieces: the shortest neighbours are joined. Pieces with the same text are interchangeable |
+| Ids | `build:` and `g-<point>-<n>`, `p-<sentence>` or `v-<pair>-<n>`; scores are kept per sentence, missed or untried ones weigh more, and the last 30 asked wait. Example numbers count from 1 in the order written, so new examples go at the end |
+| Elsewhere | An overview card and a **Sentence building** tile under Your progress. Not in mixed practice or the mistakes notebook, which work by topic (§50). The Review page's **Build the sentence** (Phase 15) stays: it uses Tatoeba sentences of your saved words, cut by `sentence::pieces` |
+
+## 52. Open questions
 
 None blocking. Decisions are recorded in §1.1.
