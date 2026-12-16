@@ -382,6 +382,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **36 — Furigana** | Readings above the kanji in words, examples, grammar and proverbs, with a button to turn it off (see §43) |
 | **37 — Quiz rounds** | Study quizzes of 10 or 20 questions or no end, with results and a round of what was missed (see §44) |
 | **38 — Verb pairs** | 39 pairs like 開く・開ける with an example each, and a quiz on which fits a sentence (see §45) |
+| **39 — Sync your settings** | Furigana, round length, goals, speech speed and other learner settings follow you between devices; the latest change wins (see §46) |
 
 ---
 
@@ -414,7 +415,7 @@ An optional sync server that replaces `japanese-daily-word-backend` (Express + P
 
 All routes live under `/api`, as in Express. Differences from Express: word ids are chosen by the client and unique per user (imported backups use ids like `"1"`); the daily goal never blocks a new word (it is a goal, not a limit); words take the web app's JSON shape (`exampleSentence`, ms timestamps).
 
-**Sync model:** the browser keeps `localStorage` as the working copy and remembers what the server last confirmed (`core::sync::SyncState`: a cursor plus each word's `updatedAt` and each card's `lastReviewedAt`). A sync sends everything that differs from that (including deletions, found as ids the server has but the browser no longer does) and receives every row changed since the cursor plus the server's copy of everything sent. Both sides keep the newer version: words by `updatedAt`, SM-2 cards by `lastReviewedAt`. Deleted words stay on the server as tombstones so other devices learn about them; a word edited after its deletion comes back. Every write bumps a `change_seq` sequence, which is the cursor. The browser syncs about two seconds after a change, on start, on focus, when back online, and every five minutes. Review answers are synced too (§18). Settings, custom tags and the daily review session stay per device. "Delete all data" signs out first, so it never empties the server.
+**Sync model:** the browser keeps `localStorage` as the working copy and remembers what the server last confirmed (`core::sync::SyncState`: a cursor plus each word's `updatedAt` and each card's `lastReviewedAt`). A sync sends everything that differs from that (including deletions, found as ids the server has but the browser no longer does) and receives every row changed since the cursor plus the server's copy of everything sent. Both sides keep the newer version: words by `updatedAt`, SM-2 cards by `lastReviewedAt`. Deleted words stay on the server as tombstones so other devices learn about them; a word edited after its deletion comes back. Every write bumps a `change_seq` sequence, which is the cursor. The browser syncs about two seconds after a change, on start, on focus, when back online, and every five minutes. Review answers are synced too (§18). Custom tags and the daily review session stay per device; some settings sync since Phase 39 (§46). "Delete all data" signs out first, so it never empties the server.
 
 **Workspace addition:**
 
@@ -737,7 +738,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| Goal | `Settings::study_goal`, answers per day: none (default), 10, 20, 30, 50 or 100. Off at first, so the daily reminder doesn't start asking for more on its own. Per device, like the word goal |
+| Goal | `Settings::study_goal`, answers per day: none (default), 10, 20, 30, 50 or 100. Off at first, so the daily reminder doesn't start asking for more on its own. Synced since Phase 39, like the word goal (§46) |
 | Counting | Every answer, right or wrong: `history::answers_on`, the same figure as today in the review heatmap, so synced answers count. The streak of words logged is separate, as before |
 | Where | `StudyGoalCard` on Today and the Study overview; confetti when an answer meets the goal. On phones, Streak and Collection now share a row to make room |
 | Reminder | Adds "answer N more questions", less the cards due, since reviewing them counts too |
@@ -762,7 +763,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Doubt | A reading that doesn't fit, or fits in more than one way (好き嫌い), gets no furigana and is shown beside the text as before: no reading is better than a wrong one. Spaces between words in a reading help to decide. Of the 17,007 dictionary words with kanji, 6 can't be placed |
 | Sentences without a reading | Tatoeba sentences have none. Only the saved word is marked, as saved or in a form that keeps some of its kana (食べました). Never from the kanji alone, which may be read another way (来る, 来ます), and not for a word with several readings |
 | Quizzes | Shown before answering only where the reading was already shown (flashcards, Pick meaning) |
-| Setting | `Settings::hide_furigana`, on by default and per device. Off brings back the reading beside the text |
+| Setting | `Settings::hide_furigana`, on by default; synced since Phase 39 (§46). Off brings back the reading beside the text |
 | Markup | `<ruby>` with `<rp>`, left out when text is selected |
 
 ## 44. Quiz rounds (Phase 37)
@@ -770,7 +771,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Concern | Choice |
 |---|---|
 | Where | The word form, grammar, listening, number and verb pair (§45) quizzes. Reviews end on their own, when nothing is due |
-| Length | `Settings::round_length`: 10 (default), 20 or no end, one choice for all four and per device. Changing it on the way keeps the answers so far |
+| Length | `Settings::round_length`: 10 (default), 20 or no end, one choice for all of them; synced since Phase 39 (§46). Changing it on the way keeps the answers so far |
 | State | `core::rounds::Round`, in memory only. Every answer is in the review history already, so leaving early loses nothing but the results |
 | Missed | Each question once, in order. Going over them asks exactly those, whatever the length, with any choices in a new order; what is missed again can be gone over again. These answers count like any other |
 | New round | Choosing other questions (level, forms, set, exercise) starts one |
@@ -784,6 +785,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Answers | History events with the id `pair:<id>`, as in §31, §39, §40 and §42, scored with `core::score`, weak pairs first. Older versions count them in their word accuracy, as with §39 |
 | Where | A Verb pairs tab on the Study page, a card on the Overview, a tile in Your progress, and rounds as in §44 |
 
-## 46. Open questions
+## 46. Sync your settings (Phase 39)
+
+| Concern | Choice |
+|---|---|
+| What | `core::settings::SharedSettings`: daily word goal, speech speed, auto-play, typed fill-blank, grammar level, study goal, furigana and round length. The theme, the voice (voices differ between devices), the reminder and the Study tab stay with each device |
+| Merge | One copy per account with the time it last changed (`Settings::shared_updated_at`). Whichever copy changed later wins, the whole copy rather than each setting: settings rarely change on two devices at once, and one time is simpler to get right. On a tie the server's stays |
+| Changing | `Settings::change` stamps the time only when a shared setting changed, always later than the last stamp. Settings chosen before Phase 39 count as changed at time 1, so they reach the server but lose to any change made since |
+| Server | `user_settings` table (migration 0005): the JSON as sent, its time and a `change_seq`. Sent back when it changed since the cursor or the device sent a copy. Copies over 8 KB, without a time or not an object are refused |
+| Newer versions | Settings this version doesn't know are kept in the copy (`shared_newer`) and passed on, so an older device doesn't erase them. A copy this version can't read leaves its settings as they were |
+| Backups | Settings aren't in the JSON backup, as before |
+
+## 47. Open questions
 
 None blocking. Decisions are recorded in §1.1.

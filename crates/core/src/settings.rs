@@ -1,6 +1,7 @@
 //! User settings persisted under `sabi.settings.v1`.
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::model::DailyLimit;
 use crate::reminder::ReminderSettings;
@@ -135,6 +136,86 @@ pub struct Settings {
     /// Furigana is shown unless turned off (Phase 36).
     pub hide_furigana: bool,
     pub round_length: RoundLength,
+    /// When a shared setting last changed here or came from another device
+    /// (ms); 0 if never (Phase 39).
+    pub shared_updated_at: i64,
+    /// Shared settings from a newer version, kept to pass on.
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub shared_newer: Map<String, Value>,
+}
+
+/// The settings that follow you to your other devices when signed in to
+/// sync (Phase 39). The theme, the voice, the reminder and the Study tab you
+/// were on stay with each device: voices differ between devices, and the
+/// others are about the device more than the learner.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SharedSettings {
+    pub daily_limit: DailyLimit,
+    pub speech_rate: SpeechRate,
+    pub auto_play: bool,
+    pub fill_blank_typed: bool,
+    pub grammar_level: Option<u8>,
+    pub study_goal: StudyGoal,
+    pub hide_furigana: bool,
+    pub round_length: RoundLength,
+    /// Ones a newer version added, passed on unchanged.
+    #[serde(flatten)]
+    pub newer: Map<String, Value>,
+}
+
+impl Default for SharedSettings {
+    fn default() -> Self {
+        Settings::default().shared()
+    }
+}
+
+impl Settings {
+    pub fn shared(&self) -> SharedSettings {
+        SharedSettings {
+            daily_limit: self.daily_limit,
+            speech_rate: self.speech_rate,
+            auto_play: self.auto_play,
+            fill_blank_typed: self.fill_blank_typed,
+            grammar_level: self.grammar_level,
+            study_goal: self.study_goal,
+            hide_furigana: self.hide_furigana,
+            round_length: self.round_length,
+            newer: self.shared_newer.clone(),
+        }
+    }
+
+    /// Takes on shared settings from another device, changed at `updated_at`.
+    pub fn take_shared(&mut self, s: SharedSettings, updated_at: i64) {
+        self.daily_limit = s.daily_limit;
+        self.speech_rate = s.speech_rate;
+        self.auto_play = s.auto_play;
+        self.fill_blank_typed = s.fill_blank_typed;
+        self.grammar_level = s.grammar_level;
+        self.study_goal = s.study_goal;
+        self.hide_furigana = s.hide_furigana;
+        self.round_length = s.round_length;
+        self.shared_newer = s.newer;
+        self.shared_updated_at = updated_at;
+    }
+
+    /// Makes a change here, noting the time `now_ms` if a shared setting
+    /// changed.
+    pub fn change(&mut self, now_ms: i64, f: impl FnOnce(&mut Settings)) {
+        let before = self.shared();
+        f(self);
+        if self.shared() != before {
+            self.shared_updated_at = now_ms.max(self.shared_updated_at + 1);
+        }
+    }
+
+    /// Settings chosen before they were synced count as changed long ago:
+    /// they reach the server, but any change made since wins over them.
+    pub fn date_earlier_changes(&mut self) {
+        if self.shared_updated_at == 0 && self.shared() != SharedSettings::default() {
+            self.shared_updated_at = 1;
+        }
+    }
 }
 
 impl Theme {
@@ -166,6 +247,7 @@ mod tests {
         assert_eq!(old.study_goal.count(), None);
         assert!(!old.hide_furigana);
         assert_eq!(old.round_length.count(), Some(10));
+        assert_eq!(old.shared_updated_at, 0);
     }
 
     #[test]
@@ -182,8 +264,39 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null,"studyGoal":0,"hideFurigana":false,"roundLength":10}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null,"studyGoal":0,"hideFurigana":false,"roundLength":10,"sharedUpdatedAt":0}"#
         );
+    }
+
+    #[test]
+    fn shared_settings() {
+        let mut s = Settings::default();
+        s.change(100, |s| s.theme = Theme::Dark);
+        assert_eq!(s.shared_updated_at, 0, "the theme stays on this device");
+        s.change(100, |s| s.hide_furigana = true);
+        assert_eq!(s.shared_updated_at, 100);
+        s.change(50, |s| s.round_length = RoundLength(20));
+        assert_eq!(s.shared_updated_at, 101, "always later than the last change");
+        s.change(200, |s| s.round_length = RoundLength(20));
+        assert_eq!(s.shared_updated_at, 101, "nothing changed");
+
+        // A newer version's settings come and go unchanged.
+        let json = r#"{"dailyLimit":3,"hideFurigana":true,"pitchAccent":"on"}"#;
+        let shared: SharedSettings = serde_json::from_str(json).unwrap();
+        let mut other = Settings { theme: Theme::Light, ..Default::default() };
+        other.take_shared(shared, 500);
+        assert_eq!((other.daily_limit, other.hide_furigana, other.theme, other.shared_updated_at), (DailyLimit::Three, true, Theme::Light, 500));
+        let out = serde_json::to_value(other.shared()).unwrap();
+        assert_eq!(out["pitchAccent"], "on");
+        let saved: Settings = serde_json::from_str(&serde_json::to_string(&other).unwrap()).unwrap();
+        assert_eq!(saved, other);
+
+        let mut old = Settings::default();
+        old.date_earlier_changes();
+        assert_eq!(old.shared_updated_at, 0, "nothing chosen");
+        old.study_goal = StudyGoal(20);
+        old.date_earlier_changes();
+        assert_eq!(old.shared_updated_at, 1);
     }
 
     #[test]

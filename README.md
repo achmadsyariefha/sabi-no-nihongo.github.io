@@ -66,9 +66,9 @@ To manage a list, choose it in the Vault: **Rename** changes its name on every w
 
 The word form, grammar, listening, number and verb pair quizzes run in **rounds** of 10 or 20 questions, or with no end; choose at the top of the quiz. A round ends with your score, what you missed, and a button to practise just those.
 
-**Furigana** puts readings in small kana above the kanji in your words and their examples, grammar sentences and the daily proverb. The **Furigana** button on Today, the Vault, Review and Study → Grammar turns it off, which shows readings beside the text instead; the choice is kept on this device. It is made from the readings you saved: an example sentence without its own reading gets furigana only on the word it was saved for. Where the app can't tell which kana belong to which kanji, it shows the reading beside the text. **Type reading** questions never show it.
+**Furigana** puts readings in small kana above the kanji in your words and their examples, grammar sentences and the daily proverb. The **Furigana** button on Today, the Vault, Review and Study → Grammar turns it off, which shows readings beside the text instead; with sync, the choice follows you to your other devices. It is made from the readings you saved: an example sentence without its own reading gets furigana only on the word it was saved for. Where the app can't tell which kana belong to which kanji, it shows the reading beside the text. **Type reading** questions never show it.
 
-**Study today** (on Today, and on the Study tab's Overview) counts your answers for the day, in reviews and in every quiz, right or wrong. Pick a goal of 10 to 100 a day and it fills a bar, with confetti when you get there. There is no goal until you set one. The goal is kept on this device; with sync, answers from your other devices count too.
+**Study today** (on Today, and on the Study tab's Overview) counts your answers for the day, in reviews and in every quiz, right or wrong. Pick a goal of 10 to 100 a day and it fills a bar, with confetti when you get there. There is no goal until you set one. The goal follows you to your other devices when you sign in to sync, and answers from them count too.
 
 **Daily reminder** (at the bottom of Today): turn it on and pick a time, and the app sends a notification if today's word goal or study goal isn't met, or cards are due ("Open Sabi no Nihongo to log today's word and review 5 due cards."). The browser asks for permission the first time; **Send a test** shows one right away. It works while the app is open in a tab or installed as an app (browsers can't wake a closed web page); if the app was closed at that time, the reminder shows when you next open it that day. At most one a day, and the setting is kept per device.
 
@@ -117,6 +117,8 @@ The two sentence modes use the Tatoeba example sentences (they download the firs
 ## Sync server (optional)
 
 The app works fully offline. `crates/server` is an optional Axum + Postgres server that lets several devices share one journal: open **Backup & sync** (the ⤓ button), enter the server address, and sign in or create an account.
+
+Signed in, your words, reviews, answers and kanji schedule sync, and so do settings that belong to you rather than the device: furigana, the round length, the study goal, the daily word goal, the speech speed, auto-play, typed fill-blank answers and the grammar level. Whichever device changed them last wins. The theme, the voice, reminders and the Study tab you were on stay with each device.
 
 Run it locally:
 

@@ -15,6 +15,9 @@
 //! Kanji schedules (`kanjiSrs`, Phase 21) sync like word cards, keyed by the
 //! kanji: whichever was reviewed later wins. They don't depend on a word, so
 //! a kanji keeps its schedule when the words using it are deleted.
+//!
+//! Settings that follow you (`SharedSettings`, Phase 39) are one copy per
+//! account: whichever was changed later wins, and on a tie the server's.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +25,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::history::{self, ReviewEvent};
 use crate::model::{self, DailyEntry};
+use crate::settings::{Settings, SharedSettings};
 use crate::srs::{Schedule, SrsCard};
+
+/// The shared settings as of `updated_at` (ms). Sent as JSON the server
+/// keeps as it is, so settings a newer version adds pass through.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsCopy {
+    pub updated_at: i64,
+    pub settings: serde_json::Value,
+}
 
 /// A word deleted at `deleted_at` (ms).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +57,8 @@ pub struct SyncRequest {
     pub history: Vec<ReviewEvent>,
     /// Kanji cards that differ from what the server has (see [`outgoing_kanji`]).
     pub kanji_srs: BTreeMap<String, SrsCard>,
+    /// The shared settings, if changed since the server last had them.
+    pub settings: Option<SettingsCopy>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -57,6 +72,8 @@ pub struct SyncResponse {
     pub history: Vec<ReviewEvent>,
     /// Kanji cards changed since the cursor, and the server's copy of each one sent.
     pub kanji_srs: BTreeMap<String, SrsCard>,
+    /// The server's settings, if they changed since the cursor or some were sent.
+    pub settings: Option<SettingsCopy>,
 }
 
 /// What the server is known to have, as of the last sync.
@@ -72,6 +89,8 @@ pub struct SyncState {
     pub history_sent: i64,
     /// Kanji → `lastReviewedAt` (0 if never) the server has.
     pub kanji_srs: BTreeMap<String, i64>,
+    /// `updated_at` of the settings the server has; 0 for none.
+    pub settings: i64,
 }
 
 fn reviewed_at(card: &SrsCard) -> i64 {
@@ -95,9 +114,10 @@ pub fn outgoing(entries: &[DailyEntry], srs: &Schedule, state: &SyncState, now_m
             .filter(|(id, card)| local_ids.contains(id.as_str()) && state.srs.get(*id) != Some(&reviewed_at(card)))
             .map(|(id, card)| (id.clone(), card.clone()))
             .collect(),
-        // Filled in separately (outgoing_history, outgoing_kanji).
+        // Filled in separately (outgoing_history, outgoing_kanji, outgoing_settings).
         history: Vec::new(),
         kanji_srs: BTreeMap::new(),
+        settings: None,
     }
 }
 
@@ -157,6 +177,29 @@ pub fn apply_kanji(kanji: &mut Schedule, next: &mut SyncState, received: BTreeMa
         if !kanji.get(&k).is_some_and(|c| reviewed_at(c) > reviewed_at(&card)) {
             kanji.insert(k, card);
         }
+    }
+}
+
+/// The shared settings, if they changed since the server last had them.
+pub fn outgoing_settings(settings: &Settings, state: &SyncState) -> Option<SettingsCopy> {
+    (settings.shared_updated_at > state.settings).then(|| SettingsCopy {
+        updated_at: settings.shared_updated_at,
+        settings: serde_json::to_value(settings.shared()).unwrap_or_default(),
+    })
+}
+
+/// Takes on the server's settings unless they changed here later, and
+/// records them in `next`. Settings this version can't read are left alone.
+pub fn apply_settings(settings: &mut Settings, next: &mut SyncState, received: Option<SettingsCopy>) {
+    let Some(copy) = received else { return };
+    next.settings = copy.updated_at;
+    if copy.updated_at < settings.shared_updated_at {
+        return; // changed here meanwhile: it goes out next time
+    }
+    if let Ok(shared) = serde_json::from_value::<SharedSettings>(copy.settings)
+        && (shared != settings.shared() || copy.updated_at != settings.shared_updated_at)
+    {
+        settings.take_shared(shared, copy.updated_at);
     }
 }
 
@@ -221,6 +264,7 @@ mod tests {
             srs: BTreeMap::new(),
             history_sent: 0,
             kanji_srs: BTreeMap::new(),
+            settings: 0,
         }
     }
 
@@ -363,5 +407,39 @@ mod tests {
         assert!(json["kanjiSrs"]["学"].is_object());
         let old: SyncRequest = serde_json::from_str(r#"{"cursor":1}"#).unwrap();
         assert!(old.kanji_srs.is_empty(), "older apps send no kanji cards");
+    }
+
+    #[test]
+    fn settings_follow_the_newer_change() {
+        use crate::settings::{RoundLength, Theme};
+        let mut laptop = Settings::default();
+        let mut state = SyncState::default();
+        assert_eq!(outgoing_settings(&laptop, &state), None, "nothing changed");
+        laptop.change(100, |s| s.round_length = RoundLength(20));
+        let sent = outgoing_settings(&laptop, &state).unwrap();
+        assert_eq!((sent.updated_at, &sent.settings["roundLength"]), (100, &serde_json::json!(20)));
+        assert!(sent.settings.get("theme").is_none(), "the theme stays here");
+
+        // The server's copy comes back: nothing left to send.
+        apply_settings(&mut laptop, &mut state, Some(sent.clone()));
+        assert_eq!(outgoing_settings(&laptop, &state), None);
+
+        // A phone with older changes takes them on, but keeps its theme.
+        let mut phone = Settings { theme: Theme::Dark, hide_furigana: true, shared_updated_at: 1, ..Default::default() };
+        let mut phone_state = SyncState::default();
+        apply_settings(&mut phone, &mut phone_state, Some(sent.clone()));
+        assert_eq!((phone.round_length, phone.hide_furigana, phone.theme), (RoundLength(20), false, Theme::Dark));
+        assert_eq!(outgoing_settings(&phone, &phone_state), None);
+
+        // A change made while the sync was under way is kept, and sent next.
+        phone.change(300, |s| s.hide_furigana = true);
+        apply_settings(&mut phone, &mut phone_state, Some(sent));
+        assert!(phone.hide_furigana);
+        assert_eq!(outgoing_settings(&phone, &phone_state).map(|c| c.updated_at), Some(300));
+
+        // Settings it can't read leave it as it was.
+        let odd = SettingsCopy { updated_at: 900, settings: serde_json::json!({ "speechRate": "warp" }) };
+        apply_settings(&mut phone, &mut phone_state, Some(odd));
+        assert!(phone.hide_furigana);
     }
 }
