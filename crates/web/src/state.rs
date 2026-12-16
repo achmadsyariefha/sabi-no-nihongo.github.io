@@ -416,6 +416,11 @@ impl AppState {
         self.record_quiz_answer(history::pair_event_id(pair), correct);
     }
 
+    /// The same for a particle (Phase 40).
+    pub fn record_particle_answer(self, particle: &sabi_core::particles::Particle, correct: bool) {
+        self.record_quiz_answer(history::particle_event_id(particle), correct);
+    }
+
     fn record_quiz_answer(self, id: String, correct: bool) {
         self.record(id, correct, QuizMode::Choice);
     }
