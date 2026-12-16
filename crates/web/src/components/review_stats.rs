@@ -238,6 +238,11 @@ pub fn ReviewStatsPanel() -> impl IntoView {
         })
     };
 
+    let building = move || {
+        quiz_tile("Sentence building (30 days)", stats.with(|s| s.building.clone()), |id| {
+            sabi_core::building::line_by_id(id).map(|l| l.japanese.clone()).unwrap_or_default()
+        })
+    };
     let missed = move || {
         let list = stats.with(|s| s.most_missed.clone());
         (!list.is_empty()).then(|| {
@@ -294,6 +299,7 @@ pub fn ReviewStatsPanel() -> impl IntoView {
             {numbers}
             {pairs}
             {particles}
+            {building}
         </section>
     }
 }

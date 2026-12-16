@@ -86,9 +86,18 @@ pub fn particle_event_id(particle: &crate::particles::Particle) -> String {
     format!("{PARTICLE_PREFIX}{}", particle.key)
 }
 
+/// Ids of sentence building answers (Phase 45) start with this, then the
+/// sentence's id.
+pub const BUILD_PREFIX: &str = "build:";
+
+pub fn build_event_id(line: &crate::building::Line) -> String {
+    format!("{BUILD_PREFIX}{}", line.id)
+}
+
 impl ReviewEvent {
     /// Whether this is an answer about a saved word, not from the kanji,
-    /// grammar, word forms, listening, numbers, verb pairs or particles quizzes.
+    /// grammar, word forms, listening, numbers, verb pairs, particles or
+    /// sentence building quizzes.
     pub fn is_word(&self) -> bool {
         !self.is_kanji()
             && !crate::grammar::is_grammar_tag(&self.id)
@@ -97,6 +106,12 @@ impl ReviewEvent {
             && !self.id.starts_with(NUMBER_PREFIX)
             && !self.id.starts_with(PAIR_PREFIX)
             && !self.id.starts_with(PARTICLE_PREFIX)
+            && !self.id.starts_with(BUILD_PREFIX)
+    }
+
+    /// The sentence this answer built, if this version knows it.
+    pub fn built(&self) -> Option<&'static crate::building::Line> {
+        crate::building::line_by_id(self.id.strip_prefix(BUILD_PREFIX)?)
     }
 
     /// The particle this answer was about, if this version knows it.
@@ -218,7 +233,8 @@ pub struct ReviewStats {
     /// grammar (Phase 30; the point's id) and word forms (Phase 32; the
     /// form's id), listening (Phase 33; a word's id or a point's tag), and
     /// numbers (Phase 35; an item's key), verb pairs (Phase 38; the
-    /// pair's id) and particles (Phase 40; the particle's key).
+    /// pair's id), particles (Phase 40; the particle's key) and sentence
+    /// building (Phase 45; the sentence's id).
     /// The figures above are words
     /// only; the streak counts every answer.
     pub kanji: QuizStats,
@@ -228,6 +244,7 @@ pub struct ReviewStats {
     pub numbers: QuizStats,
     pub pairs: QuizStats,
     pub particles: QuizStats,
+    pub building: QuizStats,
 }
 
 /// Answers in a quiz over the last 30 days.
@@ -302,6 +319,7 @@ impl ReviewStats {
         let mut numbers: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut pairs: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut particles: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+        let mut building: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut month_start = today;
         for _ in 1..30 {
             month_start = month_start.prev();
@@ -323,6 +341,8 @@ impl ReviewStats {
                 Some((&mut pairs, p.id.to_owned()))
             } else if let Some(p) = e.particle() {
                 Some((&mut particles, p.key.to_owned()))
+            } else if let Some(l) = e.built() {
+                Some((&mut building, l.id.clone()))
             } else {
                 e.form().map(|f| (&mut forms, f.id().to_owned()))
             };
@@ -402,6 +422,7 @@ impl ReviewStats {
             numbers,
             pairs: QuizStats::new(pairs),
             particles: QuizStats::new(particles),
+            building: QuizStats::new(building),
         }
     }
 }

@@ -18,6 +18,7 @@ use crate::components::list_picker::ListNameInput;
 use crate::components::listening_study::ListeningStudy;
 use crate::components::numbers_study::NumbersStudy;
 use crate::components::particles_study::ParticlesStudy;
+use crate::components::sentences_study::SentencesStudy;
 use crate::components::study_overview::StudyOverview;
 use crate::components::verb_pairs_study::VerbPairsStudy;
 use crate::services::dictionary;
@@ -393,6 +394,7 @@ pub fn StudyPage() -> impl IntoView {
                             StudyTab::Numbers => "Numbers and counters",
                             StudyTab::Pairs => "Verb pairs",
                             StudyTab::Particles => "Particles",
+                            StudyTab::Sentences => "Sentence building",
                         }}
                     </h1>
                 </div>
@@ -406,6 +408,7 @@ pub fn StudyPage() -> impl IntoView {
                     {tab(StudyTab::Numbers, "Numbers")}
                     {tab(StudyTab::Pairs, "Verb pairs")}
                     {tab(StudyTab::Particles, "Particles")}
+                    {tab(StudyTab::Sentences, "Sentences")}
                 </div>
             </div>
             {move || match view.get() {
@@ -418,6 +421,7 @@ pub fn StudyPage() -> impl IntoView {
                 StudyTab::Numbers => view! { <NumbersStudy /> }.into_any(),
                 StudyTab::Pairs => view! { <VerbPairsStudy /> }.into_any(),
                 StudyTab::Particles => view! { <ParticlesStudy /> }.into_any(),
+                StudyTab::Sentences => view! { <SentencesStudy /> }.into_any(),
             }}
         </div>
     }
