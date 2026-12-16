@@ -217,13 +217,14 @@ struct Device {
     srs: Schedule,
     history: Vec<sabi_core::history::ReviewEvent>,
     kanji: Schedule,
+    forms: Schedule,
     settings: sabi_core::settings::Settings,
     state: SyncState,
 }
 
 impl Device {
     fn new() -> Self {
-        Self { entries: Vec::new(), srs: Schedule::new(), history: Vec::new(), kanji: Schedule::new(), settings: Default::default(), state: SyncState::default() }
+        Self { entries: Vec::new(), srs: Schedule::new(), history: Vec::new(), kanji: Schedule::new(), forms: Schedule::new(), settings: Default::default(), state: SyncState::default() }
     }
 
     fn add(&mut self, value: Value) {
@@ -234,16 +235,19 @@ impl Device {
         let mut req = sync::outgoing(&self.entries, &self.srs, &self.state, now);
         req.history = sync::outgoing_history(&self.history, &self.state);
         req.kanji_srs = sync::outgoing_kanji(&self.kanji, &self.state);
+        req.form_srs = sync::outgoing_forms(&self.forms, &self.state);
         req.settings = sync::outgoing_settings(&self.settings, &self.state);
         let (status, body) = call(app, "POST", "/api/sync", Some(token), Some(serde_json::to_value(&req).unwrap())).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let mut res: SyncResponse = serde_json::from_value(body).unwrap();
         let received = std::mem::take(&mut res.history);
         let kanji = std::mem::take(&mut res.kanji_srs);
+        let forms = std::mem::take(&mut res.form_srs);
         let settings = res.settings.take();
         let mut next = sync::apply(&mut self.entries, &mut self.srs, &self.state, res);
         next.history_sent = sync::apply_history(&mut self.history, &self.state, &req.history, received);
         sync::apply_kanji(&mut self.kanji, &mut next, kanji);
+        sync::apply_forms(&mut self.forms, &mut next, forms);
         sync::apply_settings(&mut self.settings, &mut next, settings);
         self.state = next;
     }
@@ -369,6 +373,32 @@ async fn kanji_schedules_reach_every_device() {
     assert_eq!(body["kanjiSrs"]["学"]["lastReviewedAt"], 300, "the server's newer copy comes back");
 
     for bad in [json!({ "cursor": 0, "kanjiSrs": { "ab": {} } }), json!({ "cursor": 0, "kanjiSrs": { "食べ": {} } })] {
+        assert_eq!(call(&app, "POST", "/api/sync", Some(&token), Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn form_cards_reach_every_device() {
+    use sabi_core::srs::{Rating, SrsCard};
+    let Some(app) = app().await else { return };
+    let token = new_user(&app).await;
+    let card = |t: i64| SrsCard::default().review(Rating::Fail, t);
+
+    let mut laptop = Device::new();
+    laptop.forms = [("w1/te".to_owned(), card(100)), ("w1/past".to_owned(), card(100))].into();
+    laptop.sync(&app, &token, 10).await;
+
+    let mut phone = Device::new();
+    phone.forms = [("w1/past".to_owned(), card(300))].into();
+    phone.sync(&app, &token, 20).await;
+    assert_eq!(phone.forms.len(), 2, "phone gets the laptop's て-form card");
+    assert_eq!(phone.forms["w1/past"].last_reviewed_at, Some(300), "and keeps its newer past card");
+
+    laptop.sync(&app, &token, 30).await;
+    assert_eq!(laptop.forms["w1/past"].last_reviewed_at, Some(300), "the newer card reaches the laptop");
+    assert!(sync::outgoing_forms(&laptop.forms, &laptop.state).is_empty(), "nothing left to send");
+
+    for bad in [json!({ "cursor": 0, "formSrs": { "w1/nope": {} } }), json!({ "cursor": 0, "formSrs": { "te": {} } })] {
         assert_eq!(call(&app, "POST", "/api/sync", Some(&token), Some(bad)).await.0, StatusCode::BAD_REQUEST);
     }
 }

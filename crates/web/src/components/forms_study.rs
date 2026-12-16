@@ -86,6 +86,7 @@ pub fn FormsStudy() -> impl IntoView {
                     </div>
                     <Show when=move || quizzing.get()>
                         <FormsQuiz words scores />
+                        <p class="text-xs text-center text-zinc-500 dark:text-dim-400">"Forms you miss come back on the Review page as word form cards."</p>
                     </Show>
                     <Show when=move || !scores.with(BTreeMap::is_empty)>
                         <FormScores scores />
@@ -281,7 +282,8 @@ struct Asked {
 
 /// Asks for a form of one of your words, typed in kana or romaji,
 /// weaker forms more often. Answers count toward each form's score, today's
-/// reviews and the streak; your review schedule isn't touched.
+/// reviews and the streak; your words' review schedule isn't touched, but a
+/// missed form becomes a word form card on the Review page (Phase 42).
 #[component]
 fn FormsQuiz(words: Memo<Vec<YourWord>>, scores: Memo<BTreeMap<Form, Score>>) -> impl IntoView {
     let state = use_app_state();
@@ -319,7 +321,7 @@ fn FormsQuiz(words: Memo<Vec<YourWord>>, scores: Memo<BTreeMap<Form, Score>>) ->
         result.set(Some(right));
         unreadable.set(false);
         if let Some(a) = asked.get_untracked() {
-            state.record_form_answer(a.form, right);
+            state.record_word_form_answer(&a.word.id, a.form, right);
             rounds.answer(a, right);
         }
     };

@@ -4,7 +4,8 @@
 //! changed since the client's cursor plus the current server copy of every
 //! word and card the client sent, so the client always ends up agreeing.
 //! Review answers are only added; the client gets the ones it didn't send.
-//! Kanji cards (Phase 21) work like word cards, keyed by the kanji.
+//! Kanji cards (Phase 21) work like word cards, keyed by the kanji, and so
+//! do word form cards (Phase 42), keyed by word id and form.
 //! Shared settings (Phase 39) are one copy per user; the later change wins.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,7 +16,7 @@ use sabi_core::sync::{SyncRequest, SyncResponse};
 use serde_json::Value;
 
 use crate::auth::AuthUser;
-use crate::db::{self, CARD_COLUMNS, CardRow, ENTRY_COLUMNS, EntryRow, HISTORY_COLUMNS, HistoryRow, KANJI_COLUMNS, now_ms};
+use crate::db::{self, CARD_COLUMNS, CardRow, ENTRY_COLUMNS, EntryRow, FORM_COLUMNS, HISTORY_COLUMNS, HistoryRow, KANJI_COLUMNS, now_ms};
 use crate::error::{AppError, ApiResult, Body};
 use crate::AppState;
 
@@ -43,6 +44,7 @@ fn parse(raw: Value) -> ApiResult<Incoming> {
         || req.srs.len() > MAX_ITEMS
         || req.history.len() > MAX_ITEMS
         || req.kanji_srs.len() > MAX_ITEMS
+        || req.form_srs.len() > MAX_ITEMS
     {
         return Err(AppError::bad_request("Too many changes in one sync"));
     }
@@ -55,6 +57,9 @@ fn parse(raw: Value) -> ApiResult<Incoming> {
     };
     if req.kanji_srs.keys().any(|k| !one_kanji(k)) || req.kanji_srs.values().any(|c| !c.ease.is_finite()) {
         return Err(AppError::bad_request("Invalid kanji card"));
+    }
+    if req.form_srs.keys().any(|k| sabi_core::form_cards::parse_key(k).is_none()) || req.form_srs.values().any(|c| !c.ease.is_finite()) {
+        return Err(AppError::bad_request("Invalid word form card"));
     }
     if let Some(copy) = &req.settings
         && (copy.updated_at <= 0 || !copy.settings.is_object() || copy.settings.to_string().len() > MAX_SETTINGS)
@@ -83,6 +88,9 @@ pub async fn sync(State(state): State<AppState>, AuthUser(user): AuthUser, Body(
     for (k, card) in &req.kanji_srs {
         db::upsert_kanji_card(&mut tx, user, k, card).await?;
     }
+    for (k, card) in &req.form_srs {
+        db::upsert_form_card(&mut tx, user, k, card).await?;
+    }
     if let Some(copy) = &req.settings {
         db::upsert_settings(&mut tx, user, copy).await?;
     }
@@ -108,9 +116,14 @@ pub async fn sync(State(state): State<AppState>, AuthUser(user): AuthUser, Body(
     let rows = sqlx::query_as::<_, CardRow>(&sql).bind(user).bind(req.cursor).bind(&sent_kanji).fetch_all(&mut *tx).await?;
     let kanji_srs: BTreeMap<_, _> = rows.into_iter().map(CardRow::into_card).collect();
 
+    let sent_forms: Vec<String> = req.form_srs.keys().cloned().collect();
+    let sql = format!("SELECT {FORM_COLUMNS} FROM form_reviews WHERE user_id = $1 AND (change_seq > $2 OR card = ANY($3))");
+    let rows = sqlx::query_as::<_, CardRow>(&sql).bind(user).bind(req.cursor).bind(&sent_forms).fetch_all(&mut *tx).await?;
+    let form_srs: BTreeMap<_, _> = rows.into_iter().map(CardRow::into_card).collect();
+
     let settings = db::settings_since(&mut tx, user, req.cursor, req.settings.is_some()).await?;
 
     let cursor = db::cursor(&mut tx, user).await?;
     tx.commit().await?;
-    Ok(Json(SyncResponse { cursor, entries, deleted, srs, history, kanji_srs, settings }))
+    Ok(Json(SyncResponse { cursor, entries, deleted, srs, history, kanji_srs, form_srs, settings }))
 }

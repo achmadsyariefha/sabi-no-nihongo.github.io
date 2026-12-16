@@ -74,6 +74,9 @@ fn extras_summary(extras: &Extras) -> Option<String> {
     if !extras.kanji_srs.is_empty() {
         parts.push(format!("the kanji schedule for {} kanji", extras.kanji_srs.len()));
     }
+    if !extras.form_srs.is_empty() {
+        parts.push(plural(extras.form_srs.len(), "word form card", "word form cards"));
+    }
     if parts.is_empty() && !extras.review_log.is_empty() {
         parts.push("your review calendar".into());
     }
@@ -202,6 +205,9 @@ fn BackupDialog() -> impl IntoView {
             }
             if restored.kanji > 0 {
                 extra.push(format!("schedule for {} kanji", restored.kanji));
+            }
+            if restored.forms > 0 {
+                extra.push(plural(restored.forms, "word form card", "word form cards"));
             }
             let extra = (!extra.is_empty()).then(|| format!(", plus {}", extra.join(" and ")));
             Some(

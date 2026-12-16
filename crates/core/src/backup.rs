@@ -32,6 +32,8 @@ pub struct Extras {
     pub review_log: DayCounts,
     /// Kanji schedules, by kanji (Phase 20).
     pub kanji_srs: Schedule,
+    /// Word form cards (Phase 42), by [`form_cards::key`](crate::form_cards::key).
+    pub form_srs: Schedule,
 }
 
 impl Extras {
@@ -41,6 +43,7 @@ impl Extras {
             && self.custom_tags.is_empty()
             && self.review_log.is_empty()
             && self.kanji_srs.is_empty()
+            && self.form_srs.is_empty()
     }
 }
 
@@ -56,6 +59,7 @@ struct File<'a> {
     custom_tags: &'a [String],
     review_log: &'a DayCounts,
     kanji_srs: &'a Schedule,
+    form_srs: &'a Schedule,
 }
 
 /// Pretty JSON for a full backup. Only schedule cards of the given words are
@@ -63,6 +67,8 @@ struct File<'a> {
 pub fn to_json(entries: &[DailyEntry], extras: &Extras, exported_at: i64) -> String {
     let ids: BTreeSet<&str> = entries.iter().map(|e| e.id.as_str()).collect();
     let srs: Schedule = extras.srs.iter().filter(|(id, _)| ids.contains(id.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut form_srs = extras.form_srs.clone();
+    crate::form_cards::prune(&mut form_srs, entries);
     let file = File {
         format: FORMAT,
         version: VERSION,
@@ -73,6 +79,7 @@ pub fn to_json(entries: &[DailyEntry], extras: &Extras, exported_at: i64) -> Str
         custom_tags: &extras.custom_tags,
         review_log: &extras.review_log,
         kanji_srs: &extras.kanji_srs,
+        form_srs: &form_srs,
     };
     serde_json::to_string_pretty(&file).expect("backups always serialize")
 }
@@ -94,6 +101,8 @@ pub fn extras_from(map: &Map<String, Value>) -> Extras {
     let srs = schedule("srs");
     let mut kanji_srs = schedule("kanjiSrs");
     kanji_srs.retain(|k, _| k.chars().count() == 1 && k.chars().all(crate::kanji::is_kanji));
+    let mut form_srs = schedule("formSrs");
+    form_srs.retain(|k, _| crate::form_cards::parse_key(k).is_some());
     let mut history: Vec<ReviewEvent> = each(map.get("history"));
     history.retain(|e| !e.id.is_empty());
     history.sort_by_key(|e| e.at);
@@ -108,7 +117,7 @@ pub fn extras_from(map: &Map<String, Value>) -> Extras {
                 .collect()
         })
         .unwrap_or_default();
-    Extras { srs, history, custom_tags: tags::normalize_all(&raw_tags), review_log, kanji_srs }
+    Extras { srs, history, custom_tags: tags::normalize_all(&raw_tags), review_log, kanji_srs, form_srs }
 }
 
 /// What restoring the extras changed.
@@ -122,6 +131,16 @@ pub struct Restored {
     pub earliest_answer: Option<i64>,
     /// Kanji schedules taken from the backup.
     pub kanji: usize,
+    /// Word form cards taken from the backup.
+    pub forms: usize,
+}
+
+/// Takes the backup's card for each word form unless the local one was
+/// reviewed later. Only cards of words in `entries` are taken.
+pub fn merge_form_srs(local: &mut Schedule, incoming: &Schedule, entries: &[DailyEntry]) -> usize {
+    let mut cards = incoming.clone();
+    crate::form_cards::prune(&mut cards, entries);
+    merge_kanji_srs(local, &cards)
 }
 
 /// Takes the backup's kanji schedule for each kanji unless the local one was
@@ -211,6 +230,7 @@ mod tests {
             custom_tags: vec!["JLPT".into()],
             review_log: [("2026-12-01".parse().unwrap(), 3)].into(),
             kanji_srs: [("猫".to_owned(), card(100))].into(),
+            form_srs: [("犬/te".to_owned(), card(100)), ("gone/te".to_owned(), card(100))].into(),
         }
     }
 
@@ -222,6 +242,7 @@ mod tests {
         assert_eq!(got.entries.len(), 2);
         let mut want = extras();
         want.srs.remove("gone"); // cards of words not in the backup aren't written
+        want.form_srs.remove("gone/te");
         assert_eq!(got.extras, want);
         assert!(text.contains("\"format\": \"sabi-no-nihongo-backup\""));
     }
@@ -234,7 +255,8 @@ mod tests {
             "history":[{"at":1,"id":"a","correct":true},{"oops":1},{"at":2,"id":"","correct":true}],
             "customTags":["#Food", 3],
             "reviewLog":{"2026-12-01":2,"not a day":5,"2026-12-02":-1},
-            "kanjiSrs":{"猫":{"interval":1,"dueAt":5},"ab":{"interval":1},"x":{"interval":1}}}"##;
+            "kanjiSrs":{"猫":{"interval":1,"dueAt":5},"ab":{"interval":1},"x":{"interval":1}},
+            "formSrs":{"a/te":{"interval":1},"a/nope":{"interval":1},"te":{"interval":1}}}"##;
         let got = crate::import::parse(text, 0).unwrap();
         assert_eq!(got.entries.len(), 1);
         assert_eq!(got.extras.srs.len(), 1);
@@ -242,6 +264,7 @@ mod tests {
         assert_eq!(got.extras.custom_tags, vec!["Food"]);
         assert_eq!(got.extras.review_log.len(), 1);
         assert_eq!(got.extras.kanji_srs.keys().collect::<Vec<_>>(), ["猫"], "only single kanji");
+        assert_eq!(got.extras.form_srs.keys().collect::<Vec<_>>(), ["a/te"], "only keys that read");
     }
 
     #[test]
