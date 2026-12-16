@@ -43,6 +43,7 @@ pub mod settings;
 pub mod streak;
 pub mod tags;
 pub mod vault;
+pub mod weekly;
 pub mod verb_pairs;
 
 pub use date::DateKey;

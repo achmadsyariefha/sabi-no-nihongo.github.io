@@ -18,6 +18,7 @@ use crate::components::icon::{Icon, IconName};
 use crate::components::jlpt_badge::JlptBadge;
 use crate::components::quiz_card::QuizCard;
 use crate::components::review_stats::ReviewStatsPanel;
+use crate::components::weekly::WeeklySummary;
 use crate::services::random::random_below;
 use crate::services::base::app_href;
 use crate::services::{clock, dictionary, speech};
@@ -882,6 +883,7 @@ pub fn ReviewPage() -> impl IntoView {
             </div>
             {main}
             <FormCardsPanel />
+            <WeeklySummary />
             <Show when=move || state.entries.with(|l| !l.is_empty())>
                 <ReviewStatsPanel />
             </Show>
