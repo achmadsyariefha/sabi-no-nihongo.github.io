@@ -1,16 +1,19 @@
 //! Listening practice on the Study page (Phase 33): type the word you
-//! heard, or pick what a sentence means.
+//! heard, pick what a sentence means, or (Phase 48) build the sentence you
+//! heard from its pieces.
 
 use leptos::html::Input;
 use leptos::prelude::*;
 use sabi_core::grammar::{Example, Point};
 use sabi_core::listening::{self, Scores, Sentence};
+use sabi_core::building::{self, Question};
 use sabi_core::{DailyEntry, grammar, jlpt};
 
 use crate::components::audio_settings::AudioSettings;
 use crate::components::furigana::{Ruby, RubySentence, reading_beside, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds, focus_soon};
+use crate::components::sentences_study::BuildView;
 use crate::services::random::random_below;
 use crate::services::speech;
 use crate::state::use_app_state;
@@ -30,6 +33,7 @@ type Heard = (&'static Point, &'static Example);
 enum Kind {
     Words,
     Sentences,
+    Build,
 }
 
 #[component]
@@ -82,7 +86,7 @@ pub fn ListeningStudy() -> impl IntoView {
     view! {
         <div class="space-y-5">
             <p class="text-sm text-zinc-600 dark:text-dim-300">
-                "Hear Japanese without seeing it. Type one of your words as you heard it, or pick what a sentence means."
+                "Hear Japanese without seeing it. Type one of your words as you heard it, pick what a sentence means, or put the pieces of a sentence you heard in order."
             </p>
             <Show when=move || !supported>
                 <p class="text-sm text-rose-600 dark:text-rose-400">"This browser can't read text aloud, so there is nothing to listen to here."</p>
@@ -95,6 +99,7 @@ pub fn ListeningStudy() -> impl IntoView {
             <div class="flex flex-wrap gap-2" role="group" aria-label="What to hear">
                 {kind_chip(Kind::Words, "Type the word")}
                 {kind_chip(Kind::Sentences, "Understand a sentence")}
+                {kind_chip(Kind::Build, "Build what you hear")}
             </div>
             <Show when=move || kind.get() == Kind::Sentences>
                 <div class="flex flex-wrap gap-2" role="group" aria-label="Level">
@@ -107,7 +112,11 @@ pub fn ListeningStudy() -> impl IntoView {
                 aria-label="Listening quiz"
             >
                 <p class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    {move || if kind.get() == Kind::Words { "Type what you hear" } else { "What does it mean?" }}
+                    {move || match kind.get() {
+                        Kind::Words => "Type what you hear",
+                        Kind::Sentences => "What does it mean?",
+                        Kind::Build => "Build what you hear",
+                    }}
                 </p>
                 {move || {
                     if kind.get() == Kind::Words && !has_words.get() {
@@ -131,10 +140,12 @@ pub fn ListeningStudy() -> impl IntoView {
                             </div>
                         }
                             .into_any()
-                    } else if kind.get() == Kind::Words {
-                        view! { <WordQuiz scores /> }.into_any()
                     } else {
-                        view! { <SentenceQuiz scores /> }.into_any()
+                        match kind.get() {
+                            Kind::Words => view! { <WordQuiz scores /> }.into_any(),
+                            Kind::Sentences => view! { <SentenceQuiz scores /> }.into_any(),
+                            Kind::Build => view! { <BuildQuiz scores /> }.into_any(),
+                        }
                     }
                 }}
             </section>
@@ -379,6 +390,73 @@ fn SentenceQuiz(scores: Memo<Scores>) -> impl IntoView {
             }}
         </Show>
     }
+}
+
+/// Hear a sentence, then tap its pieces into order (Phase 48).
+#[component]
+fn BuildQuiz(scores: Memo<Scores>) -> impl IntoView {
+    let state = use_app_state();
+    // A sentence's id.
+    let rounds = Rounds::<&'static str>::new();
+    let question = RwSignal::new(None::<Question>);
+    let recent = StoredValue::new(Vec::<&'static str>::new());
+    let spoken = Signal::derive(move || question.with(|q| q.as_ref().map(|q| q.line.japanese.clone())).unwrap_or_default());
+
+    let next = move || {
+        let q = match rounds.planned() {
+            Some(id) => building::line_by_id(id).map(|l| building::ask(l, random_below)),
+            None => recent.with_value(|r| scores.with_untracked(|s| listening::next_line(s, r, random_below))),
+        };
+        if let Some(q) = &q {
+            recent.update_value(|r| {
+                r.push(q.line.id.as_str());
+                if r.len() > 30 {
+                    r.remove(0);
+                }
+            });
+        }
+        question.set(q);
+        spoken.with_untracked(|t| speech::say(t));
+    };
+    next();
+    let start = move |missed: bool| {
+        rounds.restart(missed);
+        next();
+    };
+    let on_check = Callback::new(move |right: bool| {
+        let Some(line) = question.with_untracked(|q| q.as_ref().map(|q| q.line)) else { return };
+        rounds.answer(line.id.as_str(), right);
+        state.record_listening_answer(&listening::line_key(line), right);
+    });
+    let go_on = Callback::new(move |()| {
+        if !rounds.finish() {
+            next();
+        }
+    });
+    let next_label = Signal::derive(move || rounds.next_label());
+
+    view! {
+        <RoundStatus rounds />
+        {move || {
+            if !rounds.is_playing() {
+                return Some(view! { <RoundResults rounds missed=missed_line on_start=start /> }.into_any());
+            }
+            question
+                .get()
+                .map(|question| {
+                    view! {
+                        <PlayButtons text=spoken />
+                        <BuildView question on_check next=go_on next_label heard=true />
+                    }
+                        .into_any()
+                })
+        }}
+    }
+}
+
+fn missed_line(id: &&'static str) -> Missed {
+    let Some(line) = building::line_by_id(id) else { return Missed::default() };
+    Missed { text: line.japanese.clone(), reading: line.reading.clone(), about: line.english.clone(), ..Missed::default() }
 }
 
 fn missed_word(e: &DailyEntry) -> Missed {

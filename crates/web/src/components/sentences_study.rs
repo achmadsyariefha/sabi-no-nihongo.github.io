@@ -83,9 +83,16 @@ pub fn SentencesStudy() -> impl IntoView {
 /// One sentence to build: the English, the pieces to tap into order,
 /// **Check**, then the sentence. `on_check` is told whether it was right;
 /// `next` goes on, with `next_label` on its button. Also used by mixed
-/// practice (Phase 47).
+/// practice (Phase 47), and by listening (Phase 48) with `heard`: the
+/// English stays hidden until it's checked.
 #[component]
-pub(crate) fn BuildView(question: Question, on_check: Callback<bool>, next: Callback<()>, next_label: Signal<&'static str>) -> impl IntoView {
+pub(crate) fn BuildView(
+    question: Question,
+    on_check: Callback<bool>,
+    next: Callback<()>,
+    next_label: Signal<&'static str>,
+    #[prop(optional)] heard: bool,
+) -> impl IntoView {
     // Indexes into the shuffled pieces, in the order tapped.
     let placed = RwSignal::new(Vec::<usize>::new());
     let checked = RwSignal::new(None::<bool>);
@@ -171,7 +178,7 @@ pub(crate) fn BuildView(question: Question, on_check: Callback<bool>, next: Call
         move || sentence_reading_beside(&text, &reading).map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })
     };
     view! {
-        <p class="text-center text-lg font-semibold text-zinc-900 dark:text-white">{line.english.clone()}</p>
+        {(!heard).then(|| view! { <p class="text-center text-lg font-semibold text-zinc-900 dark:text-white">{line.english.clone()}</p> })}
         <div class="min-h-16 flex flex-wrap items-end justify-center gap-2 rounded-xl border border-dashed border-zinc-300 dark:border-dim-700 px-3 py-3" aria-label="Your sentence" aria-live="polite">
             {built}
         </div>
@@ -207,6 +214,7 @@ pub(crate) fn BuildView(question: Question, on_check: Callback<bool>, next: Call
                             <RubySentence text=said.clone() reading=line.reading.clone() />
                         </p>
                         {beside.clone()}
+                        {heard.then(|| view! { <p class="text-sm italic text-zinc-700 dark:text-dim-200">{line.english.clone()}</p> })}
                         <p class="text-xs text-zinc-500 dark:text-dim-400">{line.about.clone()}</p>
                     </div>
                     <div class="flex justify-center gap-2">

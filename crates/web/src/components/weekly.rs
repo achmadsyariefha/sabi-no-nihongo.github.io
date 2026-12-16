@@ -132,6 +132,7 @@ fn topic_label(state: AppState, weak: &Weak) -> String {
         Quiz::Kanji => Some(key.to_owned()),
         Quiz::Grammar => sabi_core::grammar::point(key).map(|p| p.title.to_owned()),
         Quiz::Forms => sabi_core::conjugate::Form::from_id(key).map(|f| f.label().to_owned()),
+        Quiz::Listening if key.starts_with(sabi_core::listening::LINE_PREFIX) => sabi_core::listening::line(key).map(|l| l.japanese.clone()),
         Quiz::Listening => match key.strip_prefix(sabi_core::grammar::PREFIX) {
             Some(id) => sabi_core::grammar::point(id).map(|p| p.title.to_owned()),
             None => state.find(key).map(|w| w.japanese),

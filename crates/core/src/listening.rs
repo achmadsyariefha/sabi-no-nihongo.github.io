@@ -4,9 +4,14 @@
 //!
 //! Sentences are the grammar points' examples. Answers are kept in the
 //! review history under `listen:<word id>` and `listen:grammar:<point>`.
+//!
+//! Phase 48 adds building what you hear: a sentence of
+//! [`crate::building`] is read aloud, without its English, and you tap its
+//! pieces into order. Kept under `listen:build:<line id>`.
 
 use std::collections::BTreeMap;
 
+use crate::building::{self, Line};
 use crate::grammar::{self, Example, Point};
 use crate::history::ReviewEvent;
 use crate::model::DailyEntry;
@@ -22,6 +27,26 @@ pub fn point_key(point: &Point) -> String {
     format!("{}{}", grammar::PREFIX, point.id)
 }
 
+/// What a sentence built from hearing is scored under.
+pub const LINE_PREFIX: &str = "build:";
+
+/// The name a sentence built from hearing is scored under.
+pub fn line_key(line: &Line) -> String {
+    format!("{LINE_PREFIX}{}", line.id)
+}
+
+/// The sentence a key is about, if it is one built from hearing.
+pub fn line(key: &str) -> Option<&'static Line> {
+    building::line_by_id(key.strip_prefix(LINE_PREFIX)?)
+}
+
+/// The next sentence to build from hearing: those missed lately or not
+/// heard yet more often, none of `recent` while others are left.
+pub fn next_line(scores: &Scores, recent: &[&str], rand_below: impl FnMut(usize) -> usize) -> Option<building::Question> {
+    let heard: building::Scores = scores.iter().filter_map(|(k, s)| Some((line(k)?.id.as_str(), *s))).collect();
+    building::question(&heard, recent, rand_below)
+}
+
 /// The score of everything heard so far. `history` is oldest first.
 pub fn scores(history: &[ReviewEvent]) -> Scores {
     score::scores(history, |e| e.listening().map(str::to_owned))
@@ -30,6 +55,9 @@ pub fn scores(history: &[ReviewEvent]) -> Scores {
 /// Whether `key` is still something to practise: a saved word, or a point
 /// this version has.
 pub fn is_known(key: &str, entries: &[DailyEntry]) -> bool {
+    if key.starts_with(LINE_PREFIX) {
+        return line(key).is_some();
+    }
     match key.strip_prefix(grammar::PREFIX) {
         Some(id) => grammar::point(id).is_some(),
         None => entries.iter().any(|e| e.id == key),
@@ -222,5 +250,29 @@ mod tests {
         assert_eq!(s.len(), 4);
         assert_eq!(s["a"], Score { right: 1, total: 2 });
         assert_eq!(tally(&s, &[entry("a", "猫", "ねこ")]), (1, 1));
+    }
+
+    #[test]
+    fn builds_sentences_heard() {
+        let line = crate::building::line_by_id("p-wa-1").unwrap();
+        let key = line_key(line);
+        assert_eq!(super::line(&key), Some(line));
+        assert!(is_known(&key, &[]));
+        assert!(!is_known("build:nope", &[]));
+        // A grammar point named like the prefix is still a point.
+        assert_eq!(super::line("grammar:te-form"), None);
+
+        let history = vec![ReviewEvent { at: 1, id: listening_event_id(&key), correct: false, mode: crate::quiz::QuizMode::Choice }];
+        let scores = scores(&history);
+        assert!(scores[&key].is_weak());
+        assert_eq!(tally(&scores, &[]), (1, 0));
+        // Built-from-hearing answers aren't sentence building answers.
+        assert!(crate::building::scores(&history).is_empty());
+        assert_eq!(history[0].built(), None);
+
+        let q = next_line(&scores, &[], |_| 0).unwrap();
+        assert_eq!(q.line.pieces.len(), q.shuffled.len());
+        let others: Vec<&str> = crate::building::lines().iter().map(|l| l.id.as_str()).filter(|id| *id != line.id).collect();
+        assert_eq!(next_line(&scores, &others, |_| 0).map(|q| q.line.id.as_str()), Some(line.id.as_str()), "only one left");
     }
 }

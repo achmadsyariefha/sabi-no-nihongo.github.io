@@ -214,6 +214,9 @@ pub fn ReviewStatsPanel() -> impl IntoView {
 
     let listening = move || {
         quiz_tile("Listening (30 days)", stats.with(|s| s.listening.clone()), move |key| {
+            if let Some(line) = sabi_core::listening::line(key) {
+                return line.japanese.clone();
+            }
             match key.strip_prefix(sabi_core::grammar::PREFIX) {
                 Some(id) => sabi_core::grammar::point(id).map(|p| p.title.to_owned()),
                 None => word(key).map(|w| w.japanese),

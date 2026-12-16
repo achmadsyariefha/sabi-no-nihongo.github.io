@@ -391,6 +391,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **45 — Sentence building** | Study → Sentences: the app's own grammar, particle and verb pair sentences cut into word pieces with furigana, to tap into order (see §51) |
 | **46 — Weekly summary** | **This week** on the Review page: the last 7 days next to the 7 before, by quiz, and what was missed most (see §52) |
 | **47 — Sentences in mixed practice** | Sentence building joins mixed practice and the mistakes notebook (see §48, §50, §51) |
+| **48 — Build what you hear** | A third listening exercise: hear a sentence and tap its pieces into order, the English shown only after (see §53) |
 
 ---
 
@@ -864,6 +865,14 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Answers | `core::weekly::weekly` sorts answers as the Review page's figures do (`Quiz::of`): words (reviews and word quizzes), kanji, grammar, forms, listening, numbers, verb pairs, particles and sentence building. Answers this version doesn't know are left out |
 | Missed most | This week's answers by quiz and topic with a miss, most misses first, then the worst share; named as the figures name them. Nothing new is stored or synced |
 
-## 53. Open questions
+## 53. Build what you hear (Phase 48)
+
+| Concern | Choice |
+|---|---|
+| What | A third exercise on Study → Listening, **Build what you hear**: one of sentence building's 254 sentences (§51) is read aloud and you tap its pieces into order. The English is hidden until you check, then shown with the sentence. **Play again** and **Play slowly** as in the other exercises; rounds and practising what you missed as everywhere |
+| View | The same `BuildView` as Study → Sentences and mixed practice, with `heard` to hide the English |
+| Answers | Listening answers, `listen:build:<line id>` (`core::listening::line_key`), so they count in the Listening figures and the weekly summary, not in sentence building's. Weighted with `core::score` like the rest: missed or not heard yet first, the last 30 kept from coming back soon (`listening::next_line`). Not in the mistakes notebook, which leaves listening out (§50) |
+
+## 54. Open questions
 
 None blocking. Decisions are recorded in §1.1.
