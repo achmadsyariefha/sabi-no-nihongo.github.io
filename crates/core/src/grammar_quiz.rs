@@ -405,6 +405,16 @@ pub fn again(point: &Point, example: usize, mut rand_below: impl FnMut(usize) ->
     build(grammar::point(id)?, example, gaps.get(example)?, &mut rand_below)
 }
 
+/// A question about `point`, from any of its examples (Phase 43).
+pub fn about(point: &Point, mut rand_below: impl FnMut(usize) -> usize) -> Option<Question> {
+    let (_, gaps) = GAPS.iter().find(|(id, _)| *id == point.id)?;
+    if gaps.is_empty() {
+        return None;
+    }
+    let example = rand_below(gaps.len());
+    again(point, example, rand_below)
+}
+
 /// The next question. Points you haven't answered, or got wrong lately, come
 /// up more often; never the point `last` again. Only points of `level`, if
 /// given. `rand_below(n)` must return a number in `0..n`.

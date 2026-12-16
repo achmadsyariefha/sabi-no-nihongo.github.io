@@ -386,6 +386,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **40 — Particles** | 11 particles with 57 example sentences, and a quiz on which fills a gap (see §47) |
 | **41 — Mixed practice** | One round on Today mixing grammar, word forms, numbers, verb pairs and particles, weaker ones first (see §48) |
 | **42 — Word form cards** | Forms you miss in a quiz come back on the Review page as SM-2 cards until known; synced and backed up (see §49) |
+| **43 — Mistakes notebook** | What you missed last time in the grammar, form, number, verb pair and particle quizzes, with a round to practise them (see §50) |
 
 ---
 
@@ -830,6 +831,15 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Sync | `formSrs` in the sync request and response, table `form_reviews` (migration 0006), whichever card was reviewed later wins, as for kanji cards. Not tied to `daily_entries`: the app drops cards of deleted words when it loads. The server accepts only keys that read (`form_cards::parse_key`) |
 | Backup | `formSrs` in full backups (cards of words in the backup only); restoring takes a card unless the one here was reviewed later |
 
-## 50. Open questions
+## 50. Mistakes notebook (Phase 43)
+
+| Concern | Choice |
+|---|---|
+| What | A card at the top of Study → Overview listing what you got wrong, and **Practise these**. Hidden while there is nothing in it |
+| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair and particle quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, kanji and listening have their own reviews and are left out |
+| Granularity | Answers are kept by topic (a point, a form, a number item or set, a pair, a particle), not by question (§39, §45, §47), so the notebook lists topics. No new data is stored or synced: it is worked out from the answer history |
+| Practice | A mixed practice round (§48) of a fresh question about each topic, the latest first, at most 20: `grammar_quiz::about`, `numbers::about`, a random example of the pair or sentence of the particle, and a form for one of your words that has it (the dictionary is loaded first). **New round** builds it again from what is still in the notebook; going over what was missed works as in §44 |
+
+## 51. Open questions
 
 None blocking. Decisions are recorded in §1.1.

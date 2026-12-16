@@ -66,6 +66,8 @@ To manage a list, choose it in the Vault: **Rename** changes its name on every w
 
 **Particles** (Study → Particles) lists 11 particles (は, が, を, に, で, へ, と, から, まで, も, の), each with what it does and five or six example sentences. **Quiz me** shows a sentence with a gap and four particles to choose from, then says why the right one fits. Where two particles both fit, as in 学校に行く and 学校へ行く, the note says so and the other one isn't among the choices.
 
+**Mistakes notebook** (top of Study → Overview) lists what you got wrong the last time you were asked about it, in the last 30 days: grammar points, word forms, numbers, verb pairs and particles, the latest first, with how often you missed each. **Practise these** runs a round with a fresh question about each (up to 20); get one right and it leaves the notebook. It appears once you have missed something.
+
 **Mixed practice** on Today runs one round with questions from grammar, word forms, numbers, verb pairs and particles, so you don't have to pick a quiz. Kinds you miss more often come up more often, and within each kind the questions you miss come first, as in that quiz. Answers count toward each quiz's scores. Word forms join in once you have saved a verb or adjective.
 
 The word form, grammar, listening, number, verb pair and particle quizzes, and mixed practice, run in **rounds** of 10 or 20 questions, or with no end; choose at the top of the quiz. A round ends with your score, what you missed, and a button to practise just those.

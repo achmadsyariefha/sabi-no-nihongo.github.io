@@ -8,6 +8,7 @@ use sabi_core::settings::StudyTab;
 use sabi_core::{conjugate, grammar_quiz, jlpt, kanji, listening, numbers, particles, verb_pairs};
 
 use crate::components::icon::{Icon, IconName};
+use crate::components::mistakes::MistakesNotebook;
 use crate::components::study_goal::StudyGoalCard;
 use crate::services::base::app_href;
 use crate::services::{clock, dictionary};
@@ -175,6 +176,7 @@ pub fn StudyOverview() -> impl IntoView {
     view! {
         <div class="space-y-3">
             <StudyGoalCard />
+            <MistakesNotebook />
             <ul class="grid sm:grid-cols-2 gap-3">
                 <li>
                     <A href=app_href("/review") attr:class=CARD>

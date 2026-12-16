@@ -324,6 +324,15 @@ fn parse_key(key: &str) -> Option<(&'static str, Option<Item>)> {
     }
 }
 
+/// Something to read about an answer's key (Phase 43): that counter item,
+/// or a number from that set.
+pub fn about(key: &str, scores: &Scores, rand_below: impl FnMut(usize) -> usize) -> Option<Item> {
+    match parse_key(key)? {
+        (_, Some(item)) => Some(item),
+        (set, None) => question(Some(set), scores, None, rand_below),
+    }
+}
+
 /// A name for what an answer was about: `三本 (さんぼん)`. `None` if this
 /// version doesn't know it.
 pub fn key_label(key: &str) -> Option<String> {

@@ -22,6 +22,7 @@ pub mod import;
 pub mod kanji;
 pub mod listening;
 pub mod lists;
+pub mod mistakes;
 pub mod mixed;
 pub mod model;
 pub mod numbers;
