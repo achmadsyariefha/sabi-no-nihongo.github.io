@@ -29,11 +29,21 @@ pub fn FormCardsPanel() -> impl IntoView {
         let cutoff = clock::start_of_day_ms(state.today.get().next());
         state.entries.with(|e| state.form_srs.with(|s| form_cards::progress(e, s, cutoff)))
     });
-    let reviewing = RwSignal::new(false);
+    // Opened from Today's "Review forms".
+    let reviewing = RwSignal::new(state.open_form_review.get_untracked());
+    state.open_form_review.set(false);
+    let panel = NodeRef::<leptos::html::Section>::new();
+    if reviewing.get_untracked() {
+        Effect::new(move |_| {
+            if let Some(p) = panel.get() {
+                p.scroll_into_view();
+            }
+        });
+    }
 
     view! {
         <Show when=move || progress.with(|p| p.due + p.learning + p.known > 0)>
-            <section class="rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900 p-4 sm:p-5 space-y-4" aria-label="Word forms to review">
+            <section node_ref=panel class="rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900 p-4 sm:p-5 space-y-4 scroll-mt-20" aria-label="Word forms to review">
                 <div class="flex items-center justify-between gap-3">
                     <div class="min-w-0">
                         <h2 class="text-sm font-bold text-zinc-900 dark:text-white">"Word forms to review"</h2>

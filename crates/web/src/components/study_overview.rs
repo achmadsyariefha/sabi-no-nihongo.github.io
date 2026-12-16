@@ -36,6 +36,22 @@ impl Summary {
     fn new(headline: impl Into<String>, todo: bool, detail: impl Into<String>) -> Self {
         Self { headline: headline.into(), todo, detail: detail.into() }
     }
+
+    /// Adds the word form cards due today (Phase 44) to the word reviews.
+    fn with_forms(mut self, forms: usize) -> Self {
+        if forms == 0 {
+            return self;
+        }
+        let what = if forms == 1 { "1 word form".to_owned() } else { format!("{forms} word forms") };
+        if self.todo {
+            self.detail = format!("{} Plus {what}.", self.detail);
+        } else {
+            self.headline = format!("{what} due");
+            self.detail = "Forms you missed in a quiz.".to_owned();
+            self.todo = true;
+        }
+        self
+    }
 }
 
 #[component]
@@ -61,6 +77,7 @@ pub fn StudyOverview() -> impl IntoView {
             0 => Summary::new("Nothing due", false, format!("All {saved} of your words are waiting for a later day.")),
             n => Summary::new(format!("{n} due today"), true, format!("Out of {saved} saved.")),
         }
+        .with_forms(state.form_due_count.get())
     });
     let kanji = Memo::new(move |_| {
         if let Some(s) = waiting() {

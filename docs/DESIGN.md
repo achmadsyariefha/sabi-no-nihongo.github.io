@@ -387,6 +387,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **41 — Mixed practice** | One round on Today mixing grammar, word forms, numbers, verb pairs and particles, weaker ones first (see §48) |
 | **42 — Word form cards** | Forms you miss in a quiz come back on the Review page as SM-2 cards until known; synced and backed up (see §49) |
 | **43 — Mistakes notebook** | What you missed last time in the grammar, form, number, verb pair and particle quizzes, with a round to practise them (see §50) |
+| **44 — Form cards on Today** | Word form cards due today show in Today's due banner (with **Review forms**), on the Word reviews overview card and in the reminder's count (see §49) |
 
 ---
 
@@ -830,6 +831,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Answers | Reviewing a card also records a `form:` answer (§39), so it counts toward that form's score, the study goal and the streak |
 | Sync | `formSrs` in the sync request and response, table `form_reviews` (migration 0006), whichever card was reviewed later wins, as for kanji cards. Not tied to `daily_entries`: the app drops cards of deleted words when it loads. The server accepts only keys that read (`form_cards::parse_key`) |
 | Backup | `formSrs` in full backups (cards of words in the backup only); restoring takes a card unless the one here was reviewed later |
+| Today (Phase 44) | `AppState::form_due_count` (cards due before the end of today, from `form_cards::progress`). Today's due banner names words and word forms; **Review forms** opens the Review page with the form review started (`open_form_review`) and scrolled to. The Study overview's Word reviews card adds them, and the reminder counts them among its due cards, so `Todo` didn't change |
 
 ## 50. Mistakes notebook (Phase 43)
 
