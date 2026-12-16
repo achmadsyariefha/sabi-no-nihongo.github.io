@@ -24,15 +24,9 @@ pub fn SentencesStudy() -> impl IntoView {
     // A sentence's id.
     let rounds = Rounds::<&'static str>::new();
     let question = RwSignal::new(None::<Question>);
-    // Indexes into the shuffled pieces, in the order tapped.
-    let placed = RwSignal::new(Vec::<usize>::new());
-    let checked = RwSignal::new(None::<bool>);
     let recent = StoredValue::new(Vec::<&'static str>::new());
-    let no_speech = !speech::is_supported();
 
     let next = move || {
-        placed.set(Vec::new());
-        checked.set(None);
         let q = match rounds.planned() {
             Some(id) => building::line_by_id(id).map(|l| building::ask(l, random_below)),
             None => recent.with_value(|r| scores.with_untracked(|s| building::question(s, r, random_below))),
@@ -52,17 +46,17 @@ pub fn SentencesStudy() -> impl IntoView {
         rounds.restart(missed);
         next();
     };
-    let check = move || {
-        if checked.get_untracked().is_some() {
-            return;
-        }
-        let Some((line, right)) = question.with_untracked(|q| q.as_ref().map(|q| (q.line, q.is_right(&placed.get_untracked())))) else {
-            return;
-        };
-        checked.set(Some(right));
+    let on_check = Callback::new(move |right: bool| {
+        let Some(line) = question.with_untracked(|q| q.as_ref().map(|q| q.line)) else { return };
         rounds.answer(line.id.as_str(), right);
         state.record_build_answer(line, right);
-    };
+    });
+    let go_on = Callback::new(move |()| {
+        if !rounds.finish() {
+            next();
+        }
+    });
+    let next_label = Signal::derive(move || rounds.next_label());
 
     view! {
         <div class="space-y-5">
@@ -76,155 +70,168 @@ pub fn SentencesStudy() -> impl IntoView {
                     if !rounds.is_playing() {
                         return Some(view! { <RoundResults rounds missed on_start=start /> }.into_any());
                     }
-                    question
-                        .get()
-                        .map(|q| {
-                            let line = q.line;
-                            let shuffled = q.shuffled;
-                            let count = shuffled.len();
-                            let built = {
-                                let shuffled = shuffled.clone();
-                                move || {
-                                    let order = placed.get();
-                                    if order.is_empty() {
-                                        return view! { <span class="text-sm text-zinc-400 dark:text-dim-500">"Tap the pieces below."</span> }.into_any();
-                                    }
-                                    let look = match checked.get() {
-                                        None => "border-sakura-300 dark:border-sakura-700 bg-sakura-50 dark:bg-sakura-950/40 text-zinc-900 dark:text-white",
-                                        Some(true) => "border-matcha-400 bg-matcha-50 dark:bg-matcha-900/40 text-matcha-800 dark:text-matcha-200",
-                                        Some(false) => "border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
-                                    };
-                                    order
-                                        .into_iter()
-                                        .enumerate()
-                                        .map(|(at, i)| {
-                                            let piece = shuffled[i].clone();
-                                            view! {
-                                                <button
-                                                    type="button"
-                                                    lang="ja"
-                                                    class=format!("{PIECE} {look}")
-                                                    aria-label=format!("Take back {}", piece.text())
-                                                    disabled=move || checked.get().is_some()
-                                                    on:click=move |_| placed.update(|p| {
-                                                        p.remove(at);
-                                                    })
-                                                >
-                                                    <PieceText piece=piece.clone() />
-                                                </button>
-                                            }
-                                        })
-                                        .collect_view()
-                                        .into_any()
-                                }
-                            };
-                            let pool = shuffled
-                                .iter()
-                                .cloned()
-                                .enumerate()
-                                .map(|(i, piece)| {
-                                    let used = move || placed.with(|p| p.contains(&i));
-                                    view! {
-                                        <button
-                                            type="button"
-                                            lang="ja"
-                                            class=move || {
-                                                let look = if used() {
-                                                    "invisible"
-                                                } else {
-                                                    "border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 text-zinc-800 dark:text-dim-100 hover:bg-zinc-50 dark:hover:bg-dim-800"
-                                                };
-                                                format!("{PIECE} {look}")
-                                            }
-                                            disabled=move || used() || checked.get().is_some()
-                                            on:click=move |_| placed.update(|p| {
-                                                if !p.contains(&i) {
-                                                    p.push(i);
-                                                }
-                                            })
-                                        >
-                                            <PieceText piece />
-                                        </button>
-                                    }
-                                })
-                                .collect_view();
-                            let said = line.japanese.clone();
-                            let beside = {
-                                let text = said.clone();
-                                let reading = line.reading.clone();
-                                move || sentence_reading_beside(&text, &reading).map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })
-                            };
-                            view! {
-                                <p class="text-center text-lg font-semibold text-zinc-900 dark:text-white">{line.english.clone()}</p>
-                                <div class="min-h-16 flex flex-wrap items-end justify-center gap-2 rounded-xl border border-dashed border-zinc-300 dark:border-dim-700 px-3 py-3" aria-label="Your sentence" aria-live="polite">
-                                    {built}
-                                </div>
-                                <div class="flex flex-wrap items-end justify-center gap-2" aria-label="Pieces to place">{pool}</div>
-                                <Show when=move || checked.get().is_none()>
-                                    <div class="flex justify-center gap-2">
-                                        <button
-                                            type="button"
-                                            class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold disabled:opacity-40"
-                                            disabled=move || placed.with(|p| p.len() != count)
-                                            on:click=move |_| check()
-                                        >
-                                            "Check"
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
-                                            disabled=move || placed.with(Vec::is_empty)
-                                            on:click=move |_| placed.set(Vec::new())
-                                        >
-                                            "Clear"
-                                        </button>
-                                    </div>
-                                </Show>
-                                <div aria-live="polite">
-                                    <Show when=move || checked.get().is_some()>
-                                        <div class="space-y-3">
-                                            <div class="rounded-xl bg-paper dark:bg-dim-800/60 px-4 py-3 space-y-2">
-                                                <p class="text-sm font-semibold text-zinc-900 dark:text-white">
-                                                    {move || if checked.get() == Some(true) { "Right." } else { "Not quite. It goes:" }}
-                                                </p>
-                                                <p class="font-jp text-lg text-zinc-900 dark:text-white" lang="ja">
-                                                    <RubySentence text=said.clone() reading=line.reading.clone() />
-                                                </p>
-                                                {beside.clone()}
-                                                <p class="text-xs text-zinc-500 dark:text-dim-400">{line.about.clone()}</p>
-                                            </div>
-                                            <div class="flex justify-center gap-2">
-                                                <button
-                                                    type="button"
-                                                    class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold"
-                                                    on:click=move |_| if !rounds.finish() { next() }
-                                                >
-                                                    {move || rounds.next_label()}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    class="px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
-                                                    aria-label="Listen to the sentence"
-                                                    disabled=no_speech
-                                                    on:click={
-                                                        let said = said.clone();
-                                                        move |_| speech::speak(&said, || ())
-                                                    }
-                                                >
-                                                    <Icon name=IconName::Volume />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </Show>
-                                </div>
-                            }
-                                .into_any()
-                        })
+                    question.get().map(|question| view! { <BuildView question on_check next=go_on next_label /> }.into_any())
                 }}
             </section>
             <p class="text-[11px] text-zinc-400 dark:text-dim-500">
                 "Sentences you get wrong come back sooner, and ones you haven't tried come up before ones you've got right. Pieces that look the same can go either way round."
             </p>
+        </div>
+    }
+}
+
+/// One sentence to build: the English, the pieces to tap into order,
+/// **Check**, then the sentence. `on_check` is told whether it was right;
+/// `next` goes on, with `next_label` on its button. Also used by mixed
+/// practice (Phase 47).
+#[component]
+pub(crate) fn BuildView(question: Question, on_check: Callback<bool>, next: Callback<()>, next_label: Signal<&'static str>) -> impl IntoView {
+    // Indexes into the shuffled pieces, in the order tapped.
+    let placed = RwSignal::new(Vec::<usize>::new());
+    let checked = RwSignal::new(None::<bool>);
+    let no_speech = !speech::is_supported();
+    let line = question.line;
+    let shuffled = StoredValue::new(question.shuffled);
+    let count = shuffled.with_value(Vec::len);
+    let check = move || {
+        if checked.get_untracked().is_some() {
+            return;
+        }
+        let right = shuffled.with_value(|s| Question { line, shuffled: s.clone() }.is_right(&placed.get_untracked()));
+        checked.set(Some(right));
+        on_check.run(right);
+    };
+    let built = move || {
+        let order = placed.get();
+        if order.is_empty() {
+            return view! { <span class="text-sm text-zinc-400 dark:text-dim-500">"Tap the pieces below."</span> }.into_any();
+        }
+        let look = match checked.get() {
+            None => "border-sakura-300 dark:border-sakura-700 bg-sakura-50 dark:bg-sakura-950/40 text-zinc-900 dark:text-white",
+            Some(true) => "border-matcha-400 bg-matcha-50 dark:bg-matcha-900/40 text-matcha-800 dark:text-matcha-200",
+            Some(false) => "border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
+        };
+        order
+            .into_iter()
+            .enumerate()
+            .map(|(at, i)| {
+                let piece = shuffled.with_value(|s| s[i].clone());
+                view! {
+                    <button
+                        type="button"
+                        lang="ja"
+                        class=format!("{PIECE} {look}")
+                        aria-label=format!("Take back {}", piece.text())
+                        disabled=move || checked.get().is_some()
+                        on:click=move |_| placed.update(|p| {
+                            p.remove(at);
+                        })
+                    >
+                        <PieceText piece=piece.clone() />
+                    </button>
+                }
+            })
+            .collect_view()
+            .into_any()
+    };
+    let pool = shuffled
+        .get_value()
+        .into_iter()
+        .enumerate()
+        .map(|(i, piece)| {
+            let used = move || placed.with(|p| p.contains(&i));
+            view! {
+                <button
+                    type="button"
+                    lang="ja"
+                    class=move || {
+                        let look = if used() {
+                            "invisible"
+                        } else {
+                            "border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 text-zinc-800 dark:text-dim-100 hover:bg-zinc-50 dark:hover:bg-dim-800"
+                        };
+                        format!("{PIECE} {look}")
+                    }
+                    disabled=move || used() || checked.get().is_some()
+                    on:click=move |_| placed.update(|p| {
+                        if !p.contains(&i) {
+                            p.push(i);
+                        }
+                    })
+                >
+                    <PieceText piece />
+                </button>
+            }
+        })
+        .collect_view();
+    let said = line.japanese.clone();
+    let beside = {
+        let text = said.clone();
+        let reading = line.reading.clone();
+        move || sentence_reading_beside(&text, &reading).map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })
+    };
+    view! {
+        <p class="text-center text-lg font-semibold text-zinc-900 dark:text-white">{line.english.clone()}</p>
+        <div class="min-h-16 flex flex-wrap items-end justify-center gap-2 rounded-xl border border-dashed border-zinc-300 dark:border-dim-700 px-3 py-3" aria-label="Your sentence" aria-live="polite">
+            {built}
+        </div>
+        <div class="flex flex-wrap items-end justify-center gap-2" aria-label="Pieces to place">{pool}</div>
+        <Show when=move || checked.get().is_none()>
+            <div class="flex justify-center gap-2">
+                <button
+                    type="button"
+                    class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold disabled:opacity-40"
+                    disabled=move || placed.with(|p| p.len() != count)
+                    on:click=move |_| check()
+                >
+                    "Check"
+                </button>
+                <button
+                    type="button"
+                    class="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-xs font-semibold text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
+                    disabled=move || placed.with(Vec::is_empty)
+                    on:click=move |_| placed.set(Vec::new())
+                >
+                    "Clear"
+                </button>
+            </div>
+        </Show>
+        <div aria-live="polite">
+            <Show when=move || checked.get().is_some()>
+                <div class="space-y-3">
+                    <div class="rounded-xl bg-paper dark:bg-dim-800/60 px-4 py-3 space-y-2">
+                        <p class="text-sm font-semibold text-zinc-900 dark:text-white">
+                            {move || if checked.get() == Some(true) { "Right." } else { "Not quite. It goes:" }}
+                        </p>
+                        <p class="font-jp text-lg text-zinc-900 dark:text-white" lang="ja">
+                            <RubySentence text=said.clone() reading=line.reading.clone() />
+                        </p>
+                        {beside.clone()}
+                        <p class="text-xs text-zinc-500 dark:text-dim-400">{line.about.clone()}</p>
+                    </div>
+                    <div class="flex justify-center gap-2">
+                        <button
+                            type="button"
+                            class="px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-dim-900 text-xs font-bold"
+                            on:click=move |_| next.run(())
+                        >
+                            {move || next_label.get()}
+                        </button>
+                        <button
+                            type="button"
+                            class="px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:bg-zinc-50 dark:hover:bg-dim-800 disabled:opacity-40"
+                            aria-label="Listen to the sentence"
+                            disabled=no_speech
+                            on:click={
+                                let said = said.clone();
+                                move |_| speech::speak(&said, || ())
+                            }
+                        >
+                            <Icon name=IconName::Volume />
+                        </button>
+                    </div>
+                </div>
+            </Show>
         </div>
     }
 }

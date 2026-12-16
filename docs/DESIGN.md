@@ -390,6 +390,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **44 — Form cards on Today** | Word form cards due today show in Today's due banner (with **Review forms**), on the Word reviews overview card and in the reminder's count (see §49) |
 | **45 — Sentence building** | Study → Sentences: the app's own grammar, particle and verb pair sentences cut into word pieces with furigana, to tap into order (see §51) |
 | **46 — Weekly summary** | **This week** on the Review page: the last 7 days next to the 7 before, by quiz, and what was missed most (see §52) |
+| **47 — Sentences in mixed practice** | Sentence building joins mixed practice and the mistakes notebook (see §48, §50, §51) |
 
 ---
 
@@ -817,7 +818,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs and particles. Kanji and listening stay in their own quizzes: listening needs sound on, and the kanji quiz is about your saved words |
+| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs, particles and, since Phase 47, sentence building (`Kind::Sentences`, the same `BuildView` as Study → Sentences, the last 30 sentences waiting). Kanji and listening stay in their own quizzes: listening needs sound on, and the kanji quiz is about your saved words |
 | Which kind | `core::mixed::next_kind`: each kind that can be asked weighs 1, or 2 if it has weak items (under 80% of its last 5), and never the kind just asked. Word forms count only once the dictionary is loaded and you have a verb or adjective |
 | Which question | Each kind's own pick, as in its quiz: grammar at the level chosen in Study → Grammar, basic word forms, any number set, and particles not asked lately |
 | Answers | The same history ids as each quiz (§31, §39, §42, §45, §47), so they count toward its scores, today's study goal and the streak; there is no separate mixed score |
@@ -840,7 +841,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Concern | Choice |
 |---|---|
 | What | A card at the top of Study → Overview listing what you got wrong, and **Practise these**. Hidden while there is nothing in it |
-| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair and particle quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, kanji and listening have their own reviews and are left out |
+| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair, particle and sentence building quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, kanji and listening have their own reviews and are left out |
 | Granularity | Answers are kept by topic (a point, a form, a number item or set, a pair, a particle), not by question (§39, §45, §47), so the notebook lists topics. No new data is stored or synced: it is worked out from the answer history |
 | Practice | A mixed practice round (§48) of a fresh question about each topic, the latest first, at most 20: `grammar_quiz::about`, `numbers::about`, a random example of the pair or sentence of the particle, and a form for one of your words that has it (the dictionary is loaded first). **New round** builds it again from what is still in the notebook; going over what was missed works as in §44 |
 
@@ -852,7 +853,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Sentences | `core::building::lines`: every grammar example, particle sentence and verb pair example (brackets removed) that cuts into 3 to 7 pieces with more than one kind of piece: 254 (118, 58, 78) |
 | Pieces | Their readings are written words apart, so `building::pieces` aligns the furigana (§43) and cuts where the reading has a space or a comma; punctuation stays with the word before. A kanji run read across two words (毎朝新聞) stays whole. More than 7 pieces: the shortest neighbours are joined. Pieces with the same text are interchangeable |
 | Ids | `build:` and `g-<point>-<n>`, `p-<sentence>` or `v-<pair>-<n>`; scores are kept per sentence, missed or untried ones weigh more, and the last 30 asked wait. Example numbers count from 1 in the order written, so new examples go at the end |
-| Elsewhere | An overview card and a **Sentence building** tile under Your progress. Not in mixed practice or the mistakes notebook, which work by topic (§50). The Review page's **Build the sentence** (Phase 15) stays: it uses Tatoeba sentences of your saved words, cut by `sentence::pieces` |
+| Elsewhere | An overview card and a **Sentence building** tile under Your progress. Since Phase 47 also in mixed practice (§48) and the mistakes notebook (§50), where a sentence is its own topic: `Topic::Sentence`, titled by the Japanese with the English as its note, and practising it builds that sentence again. The Review page's **Build the sentence** (Phase 15) stays: it uses Tatoeba sentences of your saved words, cut by `sentence::pieces` |
 
 ## 52. Weekly summary (Phase 46)
 

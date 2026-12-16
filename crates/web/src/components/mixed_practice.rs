@@ -7,11 +7,12 @@ use leptos::task::spawn_local;
 use sabi_core::conjugate::{self, Form, YourWord};
 use sabi_core::mixed::{self, Choice, Kind};
 use sabi_core::numbers::{self, Item};
-use sabi_core::{grammar, grammar_quiz, particles, verb_pairs};
+use sabi_core::{building, grammar, grammar_quiz, particles, verb_pairs};
 
 use crate::components::furigana::{RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
 use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds, focus_soon};
+use crate::components::sentences_study::BuildView;
 use crate::services::random::random_below;
 use crate::services::{dictionary, speech};
 use crate::state::use_app_state;
@@ -32,6 +33,8 @@ pub(crate) enum Ask {
     Pair(&'static str, bool),
     /// A sentence's id.
     Particle(&'static str),
+    /// A sentence to build, by its id (Phase 47).
+    Sentence(&'static str),
 }
 
 impl Ask {
@@ -42,6 +45,7 @@ impl Ask {
             Ask::Number(_) => Kind::Numbers,
             Ask::Pair(..) => Kind::Pairs,
             Ask::Particle(_) => Kind::Particles,
+            Ask::Sentence(_) => Kind::Sentences,
         }
     }
 
@@ -51,7 +55,15 @@ impl Ask {
             Ask::Grammar(id, example) => grammar_quiz::again(grammar::point(id)?, example, random_below).and_then(Choice::grammar),
             Ask::Pair(id, transitive) => verb_pairs::ask(verb_pairs::pair_by_id(id)?, transitive, random_below).map(Choice::pair),
             Ask::Particle(id) => particles::ask(particles::sentence_by_id(id)?, random_below).map(Choice::particle),
-            Ask::Form(..) | Ask::Number(_) => None,
+            Ask::Form(..) | Ask::Number(_) | Ask::Sentence(_) => None,
+        }
+    }
+
+    /// The pieces of a sentence to build, in a new order.
+    fn build(&self) -> Option<building::Question> {
+        match *self {
+            Ask::Sentence(id) => building::line_by_id(id).map(|l| building::ask(l, random_below)),
+            _ => None,
         }
     }
 }
@@ -121,7 +133,7 @@ pub fn MixedPractice() -> impl IntoView {
                 <div class="min-w-0">
                     <h2 class="text-sm font-bold text-zinc-900 dark:text-white">"Mixed practice"</h2>
                     <p class="text-xs text-zinc-600 dark:text-dim-300">
-                        "Grammar, word forms, numbers, verb pairs and particles in one round, the ones you miss more often."
+                        "Grammar, word forms, numbers, verb pairs, particles and sentence building in one round, the ones you miss more often."
                     </p>
                 </div>
                 <button
@@ -158,6 +170,7 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     let number_scores = Memo::new(move |_| state.history.with(|h| numbers::scores(h)));
     let pair_scores = Memo::new(move |_| state.history.with(|h| verb_pairs::scores(h)));
     let particle_scores = Memo::new(move |_| state.history.with(|h| particles::scores(h)));
+    let build_scores = Memo::new(move |_| state.history.with(|h| building::scores(h)));
 
     // Your verbs and adjectives, once the dictionary is in; until then
     // there are no word form questions.
@@ -186,6 +199,9 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     let unreadable = RwSignal::new(false);
     // Particle sentences asked lately, so they don't come back too soon.
     let recent = StoredValue::new(Vec::<&'static str>::new());
+    // The same for sentences to build.
+    let recent_built = StoredValue::new(Vec::<&'static str>::new());
+    let built = RwSignal::new(None::<building::Question>);
     let last_place = StoredValue::new(None::<usize>);
 
     let pick_new = move || -> Option<Ask> {
@@ -197,6 +213,7 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
             Kind::Numbers => number_scores.with_untracked(|s| s.sets.values().any(|v| v.is_weak())),
             Kind::Pairs => pair_scores.with_untracked(|s| verb_pairs::tally(s).0 > 0),
             Kind::Particles => particle_scores.with_untracked(|s| particles::tally(s).0 > 0),
+            Kind::Sentences => build_scores.with_untracked(|s| building::tally(s).0 > 0),
         };
         let kinds: Vec<(Kind, bool)> = Kind::ALL.iter().filter(|&&k| k != Kind::Forms || has_words).map(|&k| (k, weak(k))).collect();
         match mixed::next_kind(&kinds, last, random_below)? {
@@ -221,11 +238,23 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
                 });
                 Some(Ask::Particle(q.sentence.id))
             }
+            Kind::Sentences => {
+                let q = recent_built.with_value(|r| build_scores.with_untracked(|s| building::question(s, r, random_below)))?;
+                let id = q.line.id.as_str();
+                recent_built.update_value(|r| {
+                    r.push(id);
+                    if r.len() > 30 {
+                        r.remove(0);
+                    }
+                });
+                Some(Ask::Sentence(id))
+            }
         }
     };
     let next = move || {
         let ask = rounds.planned().or_else(pick_new);
         choice.set(ask.as_ref().and_then(Ask::choice));
+        built.set(ask.as_ref().and_then(Ask::build));
         picked.set(None);
         typed.set(String::new());
         result.set(None);
@@ -254,6 +283,11 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
         match ask {
             Ask::Form(w, form) => state.record_word_form_answer(&w.id, *form, right),
             Ask::Number(item) => state.record_number_answer(*item, right),
+            Ask::Sentence(id) => {
+                if let Some(line) = building::line_by_id(id) {
+                    state.record_build_answer(line, right);
+                }
+            }
             _ => {
                 if let Some(c) = choice.get_untracked() {
                     state.record_quiz_event(c.event_id, right);
@@ -287,6 +321,12 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
         }
     });
     let next_cb = Callback::new(move |()| go_on());
+    let on_built = Callback::new(move |right: bool| {
+        if let Some(ask) = asked.get_untracked() {
+            record(&ask, right);
+        }
+    });
+    let next_label = Signal::derive(move || rounds.next_label());
 
     view! {
         <div class="space-y-4">
@@ -300,6 +340,10 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
                 };
                 let label = ask.kind().label();
                 let body = match (choice.get(), typed_of(&ask)) {
+                    _ if built.with(Option::is_some) => {
+                        let question = built.get().expect("checked");
+                        view! { <BuildView question on_check=on_built next=next_cb next_label /> }.into_any()
+                    }
                     (Some(c), _) => view! { <ChoiceView choice=c picked pick next=next_cb rounds /> }.into_any(),
                     (None, Some(t)) => {
                         view! { <TypedView typed_q=t typed result unreadable submit give_up=finish_typed rounds /> }.into_any()
@@ -511,6 +555,16 @@ fn missed(ask: &Ask) -> Missed {
                 reading: ex.reading.to_owned(),
                 about: format!("{} · {}", ex.english, point.title),
                 answer: right,
+                answer_reading: String::new(),
+            }
+        }
+        Ask::Sentence(id) => {
+            let Some(line) = building::line_by_id(id) else { return Missed::default() };
+            Missed {
+                text: line.japanese.clone(),
+                reading: line.reading.clone(),
+                about: line.english.clone(),
+                answer: String::new(),
                 answer_reading: String::new(),
             }
         }

@@ -1,6 +1,7 @@
 //! Mixed practice (Phase 41): one round that draws from several quizzes,
 //! so you needn't pick one. Each question comes from grammar, word forms,
-//! numbers, verb pairs or particles; a kind with weak items comes up twice
+//! numbers, verb pairs, particles or sentence building (Phase 47); a kind
+//! with weak items comes up twice
 //! as often, and the same kind never twice running. Inside a kind, its own
 //! quiz picks the question as usual, weaker items more often.
 
@@ -13,10 +14,11 @@ pub enum Kind {
     Numbers,
     Pairs,
     Particles,
+    Sentences,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Grammar, Kind::Forms, Kind::Numbers, Kind::Pairs, Kind::Particles];
+    pub const ALL: [Kind; 6] = [Kind::Grammar, Kind::Forms, Kind::Numbers, Kind::Pairs, Kind::Particles, Kind::Sentences];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -25,6 +27,7 @@ impl Kind {
             Kind::Numbers => "Numbers",
             Kind::Pairs => "Verb pair",
             Kind::Particles => "Particle",
+            Kind::Sentences => "Build the sentence",
         }
     }
 }
