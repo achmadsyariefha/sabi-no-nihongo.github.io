@@ -45,6 +45,7 @@ pub fn MistakesNotebook() -> impl IntoView {
                         let ss: Vec<_> = p.sentences().collect();
                         (!ss.is_empty()).then(|| Ask::Particle(ss[random_below(ss.len())].id))
                     }
+                    Topic::Sentence(l) => Some(Ask::Sentence(l.id.as_str())),
                 })
                 .take(MOST)
                 .collect()

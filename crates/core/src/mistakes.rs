@@ -1,5 +1,6 @@
 //! The mistakes notebook (Phase 43): what you got wrong lately in the
-//! grammar, word form, number, verb pair and particle quizzes (and in
+//! grammar, word form, number, verb pair, particle and sentence building
+//! (Phase 47) quizzes (and in
 //! mixed practice, which uses the same answers). Something is in it while
 //! your last answer about it was wrong, within [`WINDOW_DAYS`]; get it
 //! right once and it leaves.
@@ -7,10 +8,12 @@
 //! Answers are kept by what they were about (a grammar point, a form, a
 //! number item, a pair, a particle), not by the exact question, so the
 //! notebook lists those, and practising one asks a fresh question about it.
+//! Sentence building is kept by sentence, so practising one builds it again.
 
 use std::collections::BTreeMap;
 
 use crate::conjugate::Form;
+use crate::building::Line;
 use crate::grammar::Point;
 use crate::history::ReviewEvent;
 use crate::mixed::Kind;
@@ -30,6 +33,7 @@ pub enum Topic {
     Number(String),
     Pair(&'static Pair),
     Particle(&'static Particle),
+    Sentence(&'static Line),
 }
 
 impl Topic {
@@ -48,7 +52,10 @@ impl Topic {
         if let Some(p) = e.verb_pair() {
             return Some(Topic::Pair(p));
         }
-        e.particle().map(Topic::Particle)
+        if let Some(p) = e.particle() {
+            return Some(Topic::Particle(p));
+        }
+        e.built().map(Topic::Sentence)
     }
 
     pub fn kind(&self) -> Kind {
@@ -58,6 +65,7 @@ impl Topic {
             Topic::Number(_) => Kind::Numbers,
             Topic::Pair(_) => Kind::Pairs,
             Topic::Particle(_) => Kind::Particles,
+            Topic::Sentence(_) => Kind::Sentences,
         }
     }
 
@@ -70,6 +78,7 @@ impl Topic {
             Topic::Number(k) => crate::numbers::key_label(k).unwrap_or_else(|| k.clone()),
             Topic::Pair(p) => format!("{}・{}", p.intransitive.written, p.transitive.written),
             Topic::Particle(p) => p.kana.to_owned(),
+            Topic::Sentence(l) => l.japanese.clone(),
         }
     }
 
@@ -81,6 +90,7 @@ impl Topic {
             Topic::Number(_) => "How it's read".to_owned(),
             Topic::Pair(p) => format!("{} / {}", p.intransitive.meaning, p.transitive.meaning),
             Topic::Particle(p) => p.uses.to_owned(),
+            Topic::Sentence(l) => l.english.clone(),
         }
     }
 }
@@ -130,6 +140,7 @@ mod tests {
         let point = crate::grammar::point("te-form").unwrap();
         let pair = &crate::verb_pairs::PAIRS[0];
         let ni = crate::particles::particle_by_key("ni").unwrap();
+        let line = crate::building::line_by_id("p-wa-1").unwrap();
         let g = history::grammar_event_id(point.id);
         let history = vec![
             answer(now - 40 * DAY_MS, history::form_event_id(Form::Te), false), // too long ago
@@ -141,10 +152,17 @@ mod tests {
             answer(now - 6, "word-id".into(), false),             // a word: not here
             answer(now - 7, history::form_event_id(Form::Past), false),
             answer(now - 8, "number:nope".into(), false),         // unknown: left out
+            answer(now - 9, history::build_event_id(line), false),
+            answer(now - 10, "build:nope".into(), false),        // unknown: left out
         ];
         let got = mistakes(&history, now);
         let titles: Vec<_> = got.iter().map(|m| (m.topic.title(), m.misses)).collect();
-        assert_eq!(titles, [("に".to_owned(), 1), (point.title.to_owned(), 2), ("Past".to_owned(), 1)]);
+        assert_eq!(
+            titles,
+            [("に".to_owned(), 1), (point.title.to_owned(), 2), ("Past".to_owned(), 1), (line.japanese.clone(), 1)]
+        );
+        assert_eq!(got[3].topic.kind(), Kind::Sentences);
+        assert_eq!(got[3].topic.note(), line.english);
         assert_eq!(got[0].topic.kind(), Kind::Particles);
         assert_eq!(got[2].topic, Topic::Form(Form::Past));
     }
