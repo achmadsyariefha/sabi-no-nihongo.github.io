@@ -26,6 +26,11 @@ impl<Q: Clone + PartialEq> Round<Q> {
         Self { again: (!self.missed.is_empty()).then(|| self.missed.clone()), ..Self::default() }
     }
 
+    /// A round of just these questions, in order (Phase 43).
+    pub fn of(questions: Vec<Q>) -> Self {
+        Self { again: (!questions.is_empty()).then_some(questions), ..Self::default() }
+    }
+
     /// The question to ask now, if it was decided beforehand.
     pub fn planned(&self) -> Option<&Q> {
         self.again.as_ref()?.get(self.answered)

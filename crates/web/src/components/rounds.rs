@@ -53,6 +53,12 @@ impl<Q: Clone + PartialEq + Send + Sync + 'static> Rounds<Q> {
         self.over.set(false);
     }
 
+    /// A new round of just these questions.
+    pub fn play(self, questions: Vec<Q>) {
+        self.round.set(Round::of(questions));
+        self.over.set(false);
+    }
+
     pub fn is_playing(self) -> bool {
         !self.over.get()
     }

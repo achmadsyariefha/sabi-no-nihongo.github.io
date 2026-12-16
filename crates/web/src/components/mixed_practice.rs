@@ -23,7 +23,7 @@ const PLAIN: &str = "px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-d
 
 /// A question of the round, enough to ask it again.
 #[derive(Clone, PartialEq)]
-enum Ask {
+pub(crate) enum Ask {
     /// A point's id and which of its examples.
     Grammar(&'static str, usize),
     Form(YourWord, Form),
@@ -142,14 +142,16 @@ pub fn MixedPractice() -> impl IntoView {
                 </button>
             </div>
             <Show when=move || open.get()>
-                <MixedQuiz />
+                <MixedQuiz plan=None />
             </Show>
         </section>
     }
 }
 
+/// A mixed round: of questions picked as it goes, or, with `plan`, of the
+/// questions it gives (the mistakes notebook), asked again for a new round.
 #[component]
-fn MixedQuiz() -> impl IntoView {
+pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     let state = use_app_state();
     let grammar_scores = Memo::new(move |_| state.history.with(|h| grammar_quiz::scores(h)));
     let form_scores = Memo::new(move |_| state.history.with(|h| conjugate::scores(h)));
@@ -230,9 +232,15 @@ fn MixedQuiz() -> impl IntoView {
         unreadable.set(false);
         asked.set(ask);
     };
+    if let Some(plan) = plan {
+        rounds.play(plan.run(()));
+    }
     next();
     let start = move |missed: bool| {
-        rounds.restart(missed);
+        match plan {
+            Some(plan) if !missed => rounds.play(plan.run(())),
+            _ => rounds.restart(missed),
+        }
         next();
     };
     let go_on = move || {
