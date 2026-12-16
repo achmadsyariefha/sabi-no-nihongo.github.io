@@ -421,6 +421,11 @@ impl AppState {
         self.record_quiz_answer(history::particle_event_id(particle), correct);
     }
 
+    /// The same for any quiz answer, by its history id (Phase 41).
+    pub fn record_quiz_event(self, id: String, correct: bool) {
+        self.record_quiz_answer(id, correct);
+    }
+
     fn record_quiz_answer(self, id: String, correct: bool) {
         self.record(id, correct, QuizMode::Choice);
     }

@@ -7,6 +7,7 @@ use crate::components::entry_card::EntryCard;
 use crate::components::entry_form::EntryForm;
 use crate::components::furigana::{FuriganaToggle, RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
+use crate::components::mixed_practice::MixedPractice;
 use crate::components::stat_cards::StatCards;
 use crate::state::use_app_state;
 use leptos_router::hooks::use_navigate;
@@ -201,6 +202,7 @@ pub fn TodayPage() -> impl IntoView {
                 }}
             </div>
             <StatCards />
+            <MixedPractice />
             {due_banner}
             {main}
             <div class="flex justify-end">
