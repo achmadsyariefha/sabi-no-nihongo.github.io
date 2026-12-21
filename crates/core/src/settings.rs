@@ -65,6 +65,8 @@ pub enum StudyTab {
     Particles,
     /// Sentence building (Phase 45).
     Sentences,
+    /// Polite speech (Phase 55).
+    Keigo,
 }
 
 /// Answers to give each day, over reviews and every quiz (Phase 34); 0 for

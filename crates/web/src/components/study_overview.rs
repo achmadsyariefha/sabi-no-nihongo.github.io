@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use sabi_core::settings::StudyTab;
-use sabi_core::{building, conjugate, grammar_quiz, jlpt, kanji, listening, numbers, particles, verb_pairs};
+use sabi_core::{building, conjugate, grammar_quiz, jlpt, kanji, keigo, listening, numbers, particles, verb_pairs};
 
 use crate::components::icon::{Icon, IconName};
 use crate::components::mistakes::MistakesNotebook;
@@ -168,6 +168,15 @@ pub fn StudyOverview() -> impl IntoView {
             n => Summary::new(format!("{n} to practise"), true, detail),
         }
     });
+    let polite = Memo::new(move |_| {
+        let (weak, good, untried) = keigo::tally(&state.history.with(|h| keigo::scores(h)));
+        let detail = format!("{good} going well, {untried} not tried yet.");
+        match weak {
+            0 if good == 0 => Summary::new("Not tried yet", false, "召し上がる or いただく? Verbs for speaking politely."),
+            0 => Summary::new("Nothing to practise", false, detail),
+            n => Summary::new(format!("{n} to practise"), true, detail),
+        }
+    });
     // (level, words, in journal) for each level; empty until they load.
     let levels = Memo::new(move |_| {
         state.jlpt.with(|j| {
@@ -217,6 +226,7 @@ pub fn StudyOverview() -> impl IntoView {
                 {card(StudyTab::Pairs, "Verb pairs", pairs)}
                 {card(StudyTab::Particles, "Particles", particles)}
                 {card(StudyTab::Sentences, "Sentence building", sentences)}
+                {card(StudyTab::Keigo, "Keigo", polite)}
             </ul>
             <button type="button" class=CARD on:click=move |_| go(StudyTab::Words)>
                 <CardTitle title="JLPT words" />

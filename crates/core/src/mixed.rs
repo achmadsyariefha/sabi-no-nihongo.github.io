@@ -1,10 +1,10 @@
 //! Mixed practice (Phase 41): one round that draws from several quizzes,
 //! so you needn't pick one. Each question comes from grammar, word forms,
-//! numbers, verb pairs, particles, sentence building (Phase 47), counters
-//! or similar kanji (Phase 53); a kind with weak items comes up twice as often, and the same kind never twice running. Inside a kind, its own
+//! numbers, verb pairs, particles, sentence building (Phase 47), counters,
+//! similar kanji (Phase 53) or keigo (Phase 55); a kind with weak items comes up twice as often, and the same kind never twice running. Inside a kind, its own
 //! quiz picks the question as usual, weaker items more often.
 
-use crate::{counting, grammar_quiz, history, numbers, particles, similar_kanji, verb_pairs};
+use crate::{counting, grammar_quiz, history, keigo, numbers, particles, similar_kanji, verb_pairs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -16,10 +16,11 @@ pub enum Kind {
     Sentences,
     Counters,
     SimilarKanji,
+    Keigo,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Grammar,
         Kind::Forms,
         Kind::Numbers,
@@ -28,6 +29,7 @@ impl Kind {
         Kind::Sentences,
         Kind::Counters,
         Kind::SimilarKanji,
+        Kind::Keigo,
     ];
 
     pub fn label(self) -> &'static str {
@@ -40,6 +42,7 @@ impl Kind {
             Kind::Sentences => "Build the sentence",
             Kind::Counters => "Counter",
             Kind::SimilarKanji => "Similar kanji",
+            Kind::Keigo => "Keigo",
         }
     }
 }
@@ -57,7 +60,7 @@ pub fn next_kind(kinds: &[(Kind, bool)], last: Option<Kind>, mut rand_below: imp
 }
 
 /// A question with a gap and choices, from grammar, verb pairs, particles,
-/// counters or similar kanji.
+/// counters, similar kanji or keigo.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub kind: Kind,
@@ -180,6 +183,29 @@ impl Choice {
         }
     }
 
+    pub fn keigo(q: keigo::Question) -> Choice {
+        let (before, after) = q.line.parts();
+        let (text, reading) = q.line.full();
+        let verb = |side: keigo::Side| {
+            let v = q.word.verb(side);
+            format!("{} is the {} verb for {}: {}.", v.written, side.label().to_lowercase(), q.word.plain.0, q.word.meaning)
+        };
+        Choice {
+            kind: Kind::Keigo,
+            before: before.to_owned(),
+            after: after.to_owned(),
+            hint: String::new(),
+            english: q.line.english.to_owned(),
+            options: q.options.into_iter().map(|(w, k)| if w == k { (w, String::new()) } else { (w, k) }).collect(),
+            answer: q.answer,
+            said: text.clone(),
+            text,
+            reading,
+            notes: vec![q.line.side.why().to_owned(), verb(keigo::Side::Respectful), verb(keigo::Side::Humble)],
+            event_id: keigo::event_id(q.word),
+        }
+    }
+
     pub fn right(&self) -> &str {
         &self.options[self.answer].0
     }
@@ -233,6 +259,10 @@ mod tests {
         assert_eq!((c.text.as_str(), c.reading.as_str()), ("鉛筆が二本", "えんぴつがにほん"));
         assert_eq!((c.options[c.answer].1.as_str(), c.notes.len()), ("にほん", 1));
         assert_eq!(c.event_id, "number:pick:hon");
+
+        let c = Choice::keigo(keigo::about(&keigo::WORDS[0], |_| 0).unwrap());
+        assert_eq!((c.right(), c.text.as_str()), ("召し上がります", "社長は毎朝、和食を召し上がります。"));
+        assert_eq!((c.before.as_str(), c.after.as_str(), c.event_id.as_str()), ("社長は毎朝、和食を", "。", "keigo:taberu"));
 
         let c = Choice::similar(similar_kanji::about('待', &[], |_| 0).unwrap());
         assert_eq!((c.before.as_str(), c.after.as_str(), c.hint.as_str(), c.right()), ("", "つ", "まつ", "待"));
