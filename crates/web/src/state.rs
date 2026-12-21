@@ -407,6 +407,12 @@ impl AppState {
         }
     }
 
+    /// Counts an answer about a saved word outside Review (Phase 50). Like
+    /// Review's own practice, it leaves the word's schedule alone.
+    pub fn record_word_practice(self, id: &str, correct: bool, mode: QuizMode) {
+        self.record(id.to_owned(), correct, mode);
+    }
+
     /// Counts a kanji quiz answer in today's review log and the history
     /// (Phase 24), where it syncs and is backed up like a word answer.
     pub fn record_kanji_answer(self, kanji: char, correct: bool) {

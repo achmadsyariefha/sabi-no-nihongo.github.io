@@ -14,6 +14,7 @@ pub mod forms_study;
 pub mod furigana;
 pub mod grammar_quiz;
 pub mod grammar_study;
+pub mod group_practice;
 pub mod icon;
 pub mod jlpt_badge;
 pub mod list_picker;

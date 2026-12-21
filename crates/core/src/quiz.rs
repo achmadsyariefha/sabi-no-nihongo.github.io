@@ -196,25 +196,37 @@ fn same_meaning(a: &str, b: &str) -> bool {
 /// other meanings from `pool` (the learner's own words). `None` if the card
 /// has no meaning or no other meaning exists. `rand_below(n)` must return a
 /// number in `0..n`.
-pub fn meaning_choices(card: &DailyEntry, pool: &[DailyEntry], mut rand_below: impl FnMut(usize) -> usize) -> Option<Choice> {
+pub fn meaning_choices(card: &DailyEntry, pool: &[DailyEntry], rand_below: impl FnMut(usize) -> usize) -> Option<Choice> {
+    meaning_choices_near(card, &[], pool, rand_below)
+}
+
+/// The same, taking other meanings from `near` (words easily mixed up with
+/// `card`) before the rest of `pool` (Phase 50).
+pub fn meaning_choices_near(card: &DailyEntry, near: &[DailyEntry], pool: &[DailyEntry], mut rand_below: impl FnMut(usize) -> usize) -> Option<Choice> {
     let correct = card.translation.trim();
     if correct.is_empty() {
         return None;
     }
     let mut others: Vec<&str> = Vec::new();
-    for e in pool {
-        let t = e.translation.trim();
-        if e.id != card.id && !t.is_empty() && !same_meaning(t, correct) && !others.iter().any(|o| same_meaning(o, t)) {
-            others.push(t);
+    let mut near_count = 0;
+    for words in [near, pool] {
+        near_count = others.len();
+        for e in words {
+            let t = e.translation.trim();
+            if e.id != card.id && !t.is_empty() && !same_meaning(t, correct) && !others.iter().any(|o| same_meaning(o, t)) {
+                others.push(t);
+            }
         }
     }
     if others.is_empty() {
         return None;
     }
-    // Partial Fisher–Yates: the first picks are a random sample.
+    // Partial Fisher–Yates: the first picks are a random sample, of the near
+    // ones while there are any.
     let take = (CHOICES - 1).min(others.len());
     for i in 0..take {
-        let j = i + rand_below(others.len() - i);
+        let end = if i < near_count { near_count } else { others.len() };
+        let j = i + rand_below(end - i);
         others.swap(i, j);
     }
     let mut options: Vec<String> = others[..take].iter().map(|s| (*s).to_owned()).collect();

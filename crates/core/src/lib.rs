@@ -18,6 +18,7 @@ pub mod furigana;
 pub mod form_cards;
 pub mod grammar;
 pub mod grammar_quiz;
+pub mod group_practice;
 pub mod history;
 pub mod import;
 pub mod kanji;

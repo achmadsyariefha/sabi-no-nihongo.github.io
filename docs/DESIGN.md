@@ -393,6 +393,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **47 — Sentences in mixed practice** | Sentence building joins mixed practice and the mistakes notebook (see §48, §50, §51) |
 | **48 — Build what you hear** | A third listening exercise: hear a sentence and tap its pieces into order, the English shown only after (see §53) |
 | **49 — Group by kanji** | The Vault can group words by the kanji they share (see §54) |
+| **50 — Kanji group practice** | A round on one kanji group's words: readings, then meanings (see §55) |
 
 ---
 
@@ -883,6 +884,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Kanji list | Grouping needs only the words. Meanings come from the dictionary's kanji list when it has loaded |
 | Setting | `vault_by_kanji`, kept with the device and not synced |
 
-## 55. Open questions
+## 55. Kanji group practice (Phase 50)
+
+| Concern | Choice |
+|---|---|
+| What | **Practise** on each kanji group (§54), on the words shown there: type every reading, then pick every meaning. It takes the place of the groups until **Back to groups**, or until you start selecting. Not offered for *No shared kanji* and *Without kanji*, whose words have nothing in common |
+| Questions | `core::group_practice::round`: up to 8 words, lowest `core::score` first (unanswered words count as lowest). Readings come first because a meaning question shows the reading. A word with no reading saved is asked only its meaning |
+| Wrong meanings | From the group's other words first, then all your words (`quiz::meaning_choices_near`) |
+| View | The Review page's `QuizCard` with hints and keys 1 to 4, and the study quizzes' rounds (§44); the round's length is the group's, not the one chosen for the study quizzes |
+| Answers | Ordinary word answers in the history, by word id and mode, so nothing new is stored or synced. They count toward the goal, streak and figures but don't touch the word's SM-2 schedule, as with Review's own practice |
+
+## 56. Open questions
 
 None blocking. Decisions are recorded in §1.1.

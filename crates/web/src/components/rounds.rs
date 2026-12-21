@@ -68,6 +68,15 @@ impl<Q: Clone + PartialEq + Send + Sync + 'static> Rounds<Q> {
         if self.is_last() { "See results" } else { "Next" }
     }
 
+    /// How the round is going, e.g. `3 of 10 done · 2 right`.
+    pub fn progress(self) -> String {
+        let chosen = self.state.round_length().count();
+        self.round.with(|r| match r.size(chosen) {
+            Some(n) => format!("{} of {n} done · {} right", r.answered, r.right),
+            None => format!("{} of {} right", r.right, r.answered),
+        })
+    }
+
     fn is_last(self) -> bool {
         let chosen = self.state.round_length().count();
         self.round.with(|r| r.is_over(chosen))
@@ -95,13 +104,6 @@ pub fn RoundStatus<Q: Clone + PartialEq + Send + Sync + 'static>(rounds: Rounds<
         }
         all.into_iter().map(|l| view! { <option value=l.0.to_string() selected=l == now>{l.label()}</option> }).collect_view()
     };
-    let progress = move || {
-        let chosen = state.round_length().count();
-        rounds.round.with(|r| match r.size(chosen) {
-            Some(n) => format!("{} of {n} done · {} right", r.answered, r.right),
-            None => format!("{} of {} right", r.right, r.answered),
-        })
-    };
     view! {
         <div class="flex items-center justify-between gap-2 text-xs text-zinc-400">
             <select
@@ -115,7 +117,7 @@ pub fn RoundStatus<Q: Clone + PartialEq + Send + Sync + 'static>(rounds: Rounds<
             >
                 {options}
             </select>
-            <span>{progress}</span>
+            <span>{move || rounds.progress()}</span>
         </div>
     }
 }
