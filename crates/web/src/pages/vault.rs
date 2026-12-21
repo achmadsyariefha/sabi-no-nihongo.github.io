@@ -1,19 +1,21 @@
 use std::collections::BTreeSet;
 
 use leptos::ev::SubmitEvent;
+use leptos::html::Div;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use sabi_core::DailyEntry;
 use sabi_core::backup::{self, Extras};
-use sabi_core::{jlpt, lists};
+use sabi_core::{group_practice, jlpt, lists};
 use sabi_core::model::sort_newest_first;
 use sabi_core::vault::{self, GroupKey, VaultFilter, WordGroup, tag_counts};
 
 use crate::components::empty_state::EmptyState;
 use crate::components::entry_card::EntryCard;
 use crate::components::furigana::{FuriganaToggle, Ruby};
+use crate::components::group_practice::GroupPractice;
 use crate::components::icon::{Icon, IconName};
 use crate::components::list_picker::ListNameInput;
 use crate::services::base::app_href;
@@ -28,6 +30,11 @@ const BAR_BTN: &str = "inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-
 
 fn words(n: usize) -> String {
     format!("{n} word{}", if n == 1 { "" } else { "s" })
+}
+
+/// The id of a kanji's group on the page.
+fn group_id(kanji: char) -> String {
+    format!("kanji-group-{:x}", kanji as u32)
 }
 
 fn chip(active: bool) -> String {
@@ -564,7 +571,8 @@ fn WordGrid(
 }
 
 /// The words grouped by the kanji they share (Phase 49). Each group shows
-/// its words in a line; tap it for their cards.
+/// its words in a line; tap it for their cards. A kanji's words can be
+/// practised, in place of the groups (Phase 50).
 #[component]
 fn KanjiGroups(
     shown: Memo<Vec<DailyEntry>>,
@@ -572,7 +580,35 @@ fn KanjiGroups(
     pick_note: RwSignal<String>,
     on_edit: Callback<String>,
 ) -> impl IntoView {
+    let state = use_app_state();
     let groups = Memo::new(move |_| shown.with(|w| vault::by_kanji(w)));
+    let practising = RwSignal::new(None::<(char, Vec<DailyEntry>)>);
+    let picking = Memo::new(move |_| picked.with(Option::is_some));
+    let top = NodeRef::<Div>::new();
+    // Selecting needs the groups.
+    Effect::new(move |_| {
+        if picking.get() && practising.with_untracked(Option::is_some) {
+            practising.set(None);
+        }
+    });
+    let practise = move |kanji: char, words: Vec<DailyEntry>| {
+        practising.set(Some((kanji, words)));
+        request_animation_frame(move || {
+            if let Some(t) = top.try_get_untracked().flatten() {
+                t.scroll_into_view();
+            }
+        });
+    };
+    // Back to the group that was practised.
+    let close = Callback::new(move |_| {
+        let Some((kanji, _)) = practising.get_untracked() else { return };
+        practising.set(None);
+        request_animation_frame(move || {
+            if let Some(g) = document().get_element_by_id(&group_id(kanji)) {
+                g.scroll_into_view();
+            }
+        });
+    });
     let open = RwSignal::new(BTreeSet::<GroupKey>::new());
     // Meanings come with the dictionary; the groups don't wait for them.
     let have_kanji = RwSignal::new(dictionary::kanji().is_some());
@@ -585,7 +621,11 @@ fn KanjiGroups(
         });
     }
     view! {
-        <div class="space-y-3">
+        <div node_ref=top class="scroll-mt-24">
+        {move || {
+            practising.get().map(|(kanji, words)| view! { <GroupPractice kanji words on_close=close /> })
+        }}
+        <div class="space-y-3" class:hidden=move || practising.with(Option::is_some)>
             <p class="text-xs text-zinc-500 dark:text-dim-400">
                 "Words that share a kanji are together, so a word can be in more than one group. Tap a group to open its words."
             </p>
@@ -615,8 +655,32 @@ fn KanjiGroups(
                         GroupKey::NoKanji => "あ".to_owned(),
                     };
                     let list = StoredValue::new(list);
+                    let practise_button = move || {
+                        let GroupKey::Kanji(c) = key else { return None };
+                        let can = !picking.get() && list.with_value(|w| state.entries.with(|all| group_practice::can_practise(w, all)));
+                        can.then(|| {
+                            view! {
+                                <div class="px-4 pb-3 flex justify-end">
+                                    <button
+                                        type="button"
+                                        class=format!("{BAR_BTN} text-xs")
+                                        aria-label=format!("Practise the words with {c}")
+                                        on:click=move |_| practise(c, list.get_value())
+                                    >
+                                        <Icon name=IconName::GraduationCap class="w-3.5 h-3.5" />
+                                        "Practise"
+                                    </button>
+                                </div>
+                            }
+                                .into_any()
+                        })
+                    };
+                    let id = match key {
+                        GroupKey::Kanji(c) => Some(group_id(c)),
+                        _ => None,
+                    };
                     view! {
-                        <section class="rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900">
+                        <section id=id class="scroll-mt-24 rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900">
                             <button
                                 type="button"
                                 class="w-full flex items-start gap-4 p-4 text-left"
@@ -650,6 +714,7 @@ fn KanjiGroups(
                                     <Icon name=IconName::ChevronRight class="w-4 h-4" />
                                 </span>
                             </button>
+                            {practise_button}
                             <Show when=move || is_open.get()>
                                 <div class="px-4 pb-4">
                                     <WordGrid words=Signal::derive(move || list.get_value()) picked pick_note on_edit />
@@ -660,6 +725,7 @@ fn KanjiGroups(
                         .into_any()
                 }
             </For>
+        </div>
         </div>
     }
         .into_any()
