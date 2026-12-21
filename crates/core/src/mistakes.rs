@@ -1,6 +1,7 @@
 //! The mistakes notebook (Phase 43): what you got wrong lately in the
 //! grammar, word form, number, verb pair, particle, sentence building
-//! (Phase 47), counter, similar kanji (Phase 53) and keigo (Phase 55) quizzes (and in mixed
+//! (Phase 47), counter, similar kanji (Phase 53), keigo (Phase 55)
+//! and giving (Phase 56) quizzes (and in mixed
 //! practice, which uses the same answers). Something is in it while
 //! your last answer about it was wrong, within [`WINDOW_DAYS`]; get it
 //! right once and it leaves.
@@ -41,6 +42,7 @@ pub enum Topic {
     /// A kanji taken for one that looks like it.
     Similar(char),
     Keigo(&'static crate::keigo::Word),
+    Giving(&'static crate::giving::Verb),
 }
 
 impl Topic {
@@ -68,6 +70,9 @@ impl Topic {
         if let Some(w) = e.keigo() {
             return Some(Topic::Keigo(w));
         }
+        if let Some(v) = e.giving() {
+            return Some(Topic::Giving(v));
+        }
         // Other kanji answers have their own reviews.
         if let Some(k) = similar_kanji::asked(e) {
             return Some(Topic::Similar(k));
@@ -86,6 +91,7 @@ impl Topic {
             Topic::Counter(_) => Kind::Counters,
             Topic::Similar(_) => Kind::SimilarKanji,
             Topic::Keigo(_) => Kind::Keigo,
+            Topic::Giving(_) => Kind::Giving,
         }
     }
 
@@ -102,6 +108,7 @@ impl Topic {
             Topic::Counter(c) => format!("〜{}", c.written),
             Topic::Similar(k) => k.to_string(),
             Topic::Keigo(w) => w.title(),
+            Topic::Giving(v) => v.title.to_owned(),
         }
     }
 
@@ -116,6 +123,7 @@ impl Topic {
             Topic::Sentence(l) => l.english.clone(),
             Topic::Counter(c) => format!("For {}", c.about),
             Topic::Keigo(w) => format!("Respectful / humble for: {}", w.meaning),
+            Topic::Giving(v) => v.meaning.to_owned(),
             Topic::Similar(k) => {
                 let others: Vec<_> = similar_kanji::set_of(*k).unwrap_or_default().iter().map(|f| f.kanji).filter(|o| o != k).map(String::from).collect();
                 format!("Looks like {}", others.join("、"))

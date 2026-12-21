@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::conjugate;
 use sabi_core::mistakes::{self, Mistake, Topic};
-use sabi_core::{counting, grammar_quiz, keigo, numbers, similar_kanji};
+use sabi_core::{counting, giving, grammar_quiz, keigo, numbers, similar_kanji};
 
 use crate::components::mixed_practice::{Ask, MixedQuiz};
 use crate::services::random::random_below;
@@ -50,6 +50,7 @@ pub fn MistakesNotebook() -> impl IntoView {
                         (!ss.is_empty()).then(|| Ask::Particle(ss[random_below(ss.len())].id))
                     }
                     Topic::Sentence(l) => Some(Ask::Sentence(l.id.as_str())),
+                    Topic::Giving(v) => giving::about(v, random_below).map(Ask::Giving),
                     Topic::Keigo(w) => keigo::about(w, random_below).map(Ask::Keigo),
                     Topic::Counter(c) => counting::about(c.id, random_below).map(Ask::Counter),
                     Topic::Similar(k) => state.entries.with_untracked(|e| similar_kanji::about(*k, e, random_below)).map(Ask::Similar),

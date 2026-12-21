@@ -2,7 +2,7 @@
 //! side, and a quiz that asks which one fits who a sentence is about.
 
 use leptos::prelude::*;
-use sabi_core::keigo::{self, Line, Question, Scores, Side, WORDS, Word};
+use sabi_core::keigo::{self, Question, Scores, Side, WORDS, Word};
 use sabi_core::mixed::Choice;
 
 use crate::components::furigana::{Ruby, RubySentence, sentence_reading_beside};
@@ -106,7 +106,7 @@ fn WordRow(word: &'static Word, scores: Memo<Scores>, open: RwSignal<Option<&'st
                     .then(|| {
                         view! {
                             <ul class="px-4 py-3 border-t border-zinc-100 dark:border-dim-800 space-y-3">
-                                {word.lines().map(|line| view! { <Sentence line /> }).collect_view()}
+                                {word.lines().map(|line| view! { <Example full=line.full() english=line.english /> }).collect_view()}
                             </ul>
                         }
                     })
@@ -116,9 +116,11 @@ fn WordRow(word: &'static Word, scores: Memo<Scores>, open: RwSignal<Option<&'st
         .into_any()
 }
 
+/// An example sentence, given with its reading. Also on the giving page
+/// (Phase 56).
 #[component]
-fn Sentence(line: &'static Line) -> impl IntoView {
-    let (text, reading) = line.full();
+pub(crate) fn Example(full: (String, String), english: &'static str) -> impl IntoView {
+    let (text, reading) = full;
     let said = text.clone();
     let beside = {
         let (text, reading) = (text.clone(), reading.clone());
@@ -131,7 +133,7 @@ fn Sentence(line: &'static Line) -> impl IntoView {
                     <RubySentence text reading />
                 </span>
                 {beside}
-                <span class="block text-sm text-zinc-600 dark:text-dim-300">{line.english}</span>
+                <span class="block text-sm text-zinc-600 dark:text-dim-300">{english}</span>
             </span>
             <button
                 type="button"

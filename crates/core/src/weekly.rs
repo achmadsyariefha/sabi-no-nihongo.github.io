@@ -21,6 +21,7 @@ pub enum Quiz {
     Particles,
     Sentences,
     Keigo,
+    Giving,
 }
 
 impl Quiz {
@@ -36,13 +37,14 @@ impl Quiz {
             Quiz::Particles => "Particles",
             Quiz::Sentences => "Sentence building",
             Quiz::Keigo => "Keigo",
+            Quiz::Giving => "Giving and receiving",
         }
     }
 
     /// Where `e` was given, and what it was about: the id the Review
     /// page's figures use (a word's id, the kanji, a point's or pair's id,
     /// a form's id, a listening key, a number key, a particle's key, a
-    /// sentence's id or a keigo word's). `None` for an answer this version doesn't know.
+    /// sentence's id, or a keigo word's or giving verb's). `None` for an answer this version doesn't know.
     pub fn of(e: &ReviewEvent) -> Option<(Quiz, String)> {
         // The same order as the Review page's figures.
         if let Some(k) = e.kanji() {
@@ -63,6 +65,8 @@ impl Quiz {
             Some((Quiz::Sentences, l.id.clone()))
         } else if let Some(w) = e.keigo() {
             Some((Quiz::Keigo, w.id.to_owned()))
+        } else if let Some(v) = e.giving() {
+            Some((Quiz::Giving, v.id.to_owned()))
         } else if let Some(f) = e.form() {
             Some((Quiz::Forms, f.id().to_owned()))
         } else {

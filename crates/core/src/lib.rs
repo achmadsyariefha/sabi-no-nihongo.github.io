@@ -17,6 +17,7 @@ pub mod jlpt;
 pub mod export;
 pub mod furigana;
 pub mod form_cards;
+pub mod giving;
 pub mod grammar;
 pub mod grammar_quiz;
 pub mod group_practice;

@@ -141,6 +141,7 @@ fn topic_label(state: AppState, weak: &Weak) -> String {
         Quiz::Pairs => sabi_core::verb_pairs::pair_by_id(key).map(|p| p.title()),
         Quiz::Particles => sabi_core::particles::particle_by_key(key).map(|p| p.kana.to_owned()),
         Quiz::Keigo => sabi_core::keigo::word_by_id(key).map(|w| w.plain.0.to_owned()),
+        Quiz::Giving => sabi_core::giving::verb_by_id(key).map(|v| v.title.to_owned()),
         Quiz::Sentences => sabi_core::building::line_by_id(key).map(|l| l.japanese.clone()),
     }
     .unwrap_or_else(|| key.to_owned())

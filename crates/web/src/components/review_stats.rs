@@ -251,6 +251,11 @@ pub fn ReviewStatsPanel() -> impl IntoView {
             sabi_core::keigo::word_by_id(id).map(|w| w.plain.0.to_owned()).unwrap_or_default()
         })
     };
+    let giving = move || {
+        quiz_tile("Giving and receiving quiz (30 days)", stats.with(|s| s.giving.clone()), |id| {
+            sabi_core::giving::verb_by_id(id).map(|v| v.title.to_owned()).unwrap_or_default()
+        })
+    };
     let missed = move || {
         let list = stats.with(|s| s.most_missed.clone());
         (!list.is_empty()).then(|| {
@@ -309,6 +314,7 @@ pub fn ReviewStatsPanel() -> impl IntoView {
             {particles}
             {building}
             {keigo}
+            {giving}
         </section>
     }
 }

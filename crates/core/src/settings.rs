@@ -67,6 +67,8 @@ pub enum StudyTab {
     Sentences,
     /// Polite speech (Phase 55).
     Keigo,
+    /// Giving and receiving (Phase 56).
+    Giving,
 }
 
 /// Answers to give each day, over reviews and every quiz (Phase 34); 0 for
