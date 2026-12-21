@@ -384,12 +384,15 @@ impl Question {
 
 pub type Scores = BTreeMap<char, Score>;
 
+/// The kanji an answer was about, if it was from this quiz.
+pub fn asked(e: &ReviewEvent) -> Option<char> {
+    let mut rest = e.id.strip_prefix(KANJI_PREFIX)?.strip_prefix(MARK)?.chars();
+    rest.next().filter(|c| rest.next().is_none() && set_of(*c).is_some())
+}
+
 /// Scores by kanji. `history` is oldest first.
 pub fn scores(history: &[ReviewEvent]) -> Scores {
-    score::scores(history, |e| {
-        let mut rest = e.id.strip_prefix(KANJI_PREFIX)?.strip_prefix(MARK)?.chars();
-        rest.next().filter(|c| rest.next().is_none() && set_of(*c).is_some())
-    })
+    score::scores(history, asked)
 }
 
 /// Your words that can ask about `kanji`: those with none of its
@@ -422,7 +425,18 @@ pub fn question(entries: &[DailyEntry], scores: &Scores, recent: &[char], mut ra
         .collect();
     let at = score::pick_weighted(&weights, rand_below(weights.iter().sum::<usize>().max(1)))?;
     let (set, form) = forms[at];
-    let (word, reading, english) = match mine[at].as_slice() {
+    Some(ask(set, form, &mine[at], rand_below))
+}
+
+/// A question about `kanji`, in one of your words if one will do.
+pub fn about(kanji: char, entries: &[DailyEntry], rand_below: impl FnMut(usize) -> usize) -> Option<Question> {
+    let set = set_of(kanji)?;
+    let form = set.iter().find(|f| f.kanji == kanji)?;
+    Some(ask(set, form, &your_words(kanji, set, entries), rand_below))
+}
+
+fn ask(set: &[Form], form: &Form, mine: &[&DailyEntry], mut rand_below: impl FnMut(usize) -> usize) -> Question {
+    let (word, reading, english) = match mine {
         [] => (form.word.to_owned(), form.reading.to_owned(), form.english.to_owned()),
         m => {
             let e = m[rand_below(m.len())];
@@ -437,7 +451,7 @@ pub fn question(entries: &[DailyEntry], scores: &Scores, recent: &[char], mut ra
     options.truncate(CHOICES - 1);
     let answer = rand_below(options.len() + 1);
     options.insert(answer, form.kanji);
-    Some(Question { kanji: form.kanji, word, reading, english, yours: !mine[at].is_empty(), options, answer })
+    Question { kanji: form.kanji, word, reading, english, yours: !mine.is_empty(), options, answer }
 }
 
 #[cfg(test)]
@@ -506,6 +520,12 @@ mod tests {
         assert!((0..50).all(|at| ask(0, at, &[]).yours), "only 待 is in them");
         assert!((0..all().count()).filter(|at| ask(1, at * 6, &[]).yours).count() == 1, "anything");
         assert!(!ask(0, 0, &['待']).yours, "asked lately, so on to the others");
+
+        // About one kanji, whatever was asked lately.
+        let q = about('待', &words, |_| 0).unwrap();
+        assert_eq!((q.kanji, q.word.as_str(), q.options[q.answer]), ('待', "招待", '待'));
+        assert_eq!(about('持', &[], |_| 0).map(|q| q.word), Some("持つ".to_owned()));
+        assert_eq!(about('猫', &words, |_| 0), None);
     }
 
     #[test]

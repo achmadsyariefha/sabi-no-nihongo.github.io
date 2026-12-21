@@ -1,13 +1,13 @@
 //! Mixed practice on Today (Phase 41): one round with questions from
-//! grammar, word forms, numbers, verb pairs and particles, weaker ones
-//! first, so there's no quiz to pick (see `sabi_core::mixed`).
+//! grammar, word forms, numbers, verb pairs, particles, sentence building,
+//! counters and similar kanji, weaker ones first, so there's no quiz to pick (see `sabi_core::mixed`).
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::conjugate::{self, Form, YourWord};
 use sabi_core::mixed::{self, Choice, Kind};
 use sabi_core::numbers::{self, Item};
-use sabi_core::{building, grammar, grammar_quiz, particles, verb_pairs};
+use sabi_core::{building, counting, grammar, grammar_quiz, particles, similar_kanji, verb_pairs};
 
 use crate::components::furigana::{RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
@@ -35,6 +35,9 @@ pub(crate) enum Ask {
     Particle(&'static str),
     /// A sentence to build, by its id (Phase 47).
     Sentence(&'static str),
+    /// The whole question: its count and your word are part of it (Phase 53).
+    Counter(counting::Question),
+    Similar(similar_kanji::Question),
 }
 
 impl Ask {
@@ -46,12 +49,16 @@ impl Ask {
             Ask::Pair(..) => Kind::Pairs,
             Ask::Particle(_) => Kind::Particles,
             Ask::Sentence(_) => Kind::Sentences,
+            Ask::Counter(_) => Kind::Counters,
+            Ask::Similar(_) => Kind::SimilarKanji,
         }
     }
 
     /// The choices for a fill-the-gap question, in a new order.
     fn choice(&self) -> Option<Choice> {
         match *self {
+            Ask::Counter(ref q) => Some(Choice::counter(q.clone())),
+            Ask::Similar(ref q) => Some(Choice::similar(q.clone())),
             Ask::Grammar(id, example) => grammar_quiz::again(grammar::point(id)?, example, random_below).and_then(Choice::grammar),
             Ask::Pair(id, transitive) => verb_pairs::ask(verb_pairs::pair_by_id(id)?, transitive, random_below).map(Choice::pair),
             Ask::Particle(id) => particles::ask(particles::sentence_by_id(id)?, random_below).map(Choice::particle),
@@ -133,7 +140,7 @@ pub fn MixedPractice() -> impl IntoView {
                 <div class="min-w-0">
                     <h2 class="text-sm font-bold text-zinc-900 dark:text-white">"Mixed practice"</h2>
                     <p class="text-xs text-zinc-600 dark:text-dim-300">
-                        "Grammar, word forms, numbers, verb pairs, particles and sentence building in one round, the ones you miss more often."
+                        "Grammar, word forms, numbers, counters, verb pairs, particles, similar kanji and sentence building in one round, the ones you miss more often."
                     </p>
                 </div>
                 <button
@@ -171,6 +178,8 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     let pair_scores = Memo::new(move |_| state.history.with(|h| verb_pairs::scores(h)));
     let particle_scores = Memo::new(move |_| state.history.with(|h| particles::scores(h)));
     let build_scores = Memo::new(move |_| state.history.with(|h| building::scores(h)));
+    let counter_scores = Memo::new(move |_| state.history.with(|h| counting::scores(h)));
+    let similar_scores = Memo::new(move |_| state.history.with(|h| similar_kanji::scores(h)));
 
     // Your verbs and adjectives, once the dictionary is in; until then
     // there are no word form questions.
@@ -201,6 +210,9 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     let recent = StoredValue::new(Vec::<&'static str>::new());
     // The same for sentences to build.
     let recent_built = StoredValue::new(Vec::<&'static str>::new());
+    // Things counted, and similar kanji.
+    let recent_things = StoredValue::new(Vec::<&'static str>::new());
+    let recent_kanji = StoredValue::new(Vec::<char>::new());
     let built = RwSignal::new(None::<building::Question>);
     let last_place = StoredValue::new(None::<usize>);
 
@@ -214,6 +226,8 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
             Kind::Pairs => pair_scores.with_untracked(|s| verb_pairs::tally(s).0 > 0),
             Kind::Particles => particle_scores.with_untracked(|s| particles::tally(s).0 > 0),
             Kind::Sentences => build_scores.with_untracked(|s| building::tally(s).0 > 0),
+            Kind::Counters => counter_scores.with_untracked(|s| s.values().any(|v| v.is_weak())),
+            Kind::SimilarKanji => similar_scores.with_untracked(|s| s.values().any(|v| v.is_weak())),
         };
         let kinds: Vec<(Kind, bool)> = Kind::ALL.iter().filter(|&&k| k != Kind::Forms || has_words).map(|&k| (k, weak(k))).collect();
         match mixed::next_kind(&kinds, last, random_below)? {
@@ -248,6 +262,28 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
                     }
                 });
                 Some(Ask::Sentence(id))
+            }
+            Kind::Counters => {
+                let q = recent_things.with_value(|r| counter_scores.with_untracked(|s| counting::question(s, r, random_below)))?;
+                recent_things.update_value(|r| {
+                    r.push(q.thing.written);
+                    if r.len() > 30 {
+                        r.remove(0);
+                    }
+                });
+                Some(Ask::Counter(q))
+            }
+            Kind::SimilarKanji => {
+                let q = recent_kanji.with_value(|r| {
+                    state.entries.with_untracked(|e| similar_scores.with_untracked(|s| similar_kanji::question(e, s, r, random_below)))
+                })?;
+                recent_kanji.update_value(|r| {
+                    r.push(q.kanji);
+                    if r.len() > 40 {
+                        r.remove(0);
+                    }
+                });
+                Some(Ask::Similar(q))
             }
         }
     };
@@ -372,15 +408,21 @@ fn ChoiceView(
     next: Callback<()>,
     rounds: Rounds<Ask>,
 ) -> impl IntoView {
-    let Choice { before, after, english, options, answer, text, reading, notes, .. } = choice;
+    let Choice { kind, before, after, hint, english, options, answer, text, reading, said, notes, .. } = choice;
+    // One kanji is missing, and look-alikes have to be big enough to tell apart.
+    let one_kanji = kind == Kind::SimilarKanji;
     let right = options[answer].0.clone();
-    let gap = move || if picked.get().is_some() { right.clone() } else { "＿＿".to_owned() };
-    let short = options.len() == 4 && options.iter().all(|(o, _)| o.chars().count() <= 2);
-    let grid = if short { "grid-cols-4" } else { "grid-cols-2" };
-    let said = text.clone();
+    let gap = move || if picked.get().is_some() { right.clone() } else if one_kanji { "＿".to_owned() } else { "＿＿".to_owned() };
+    // Side by side while they, and any kana under them, fit on a phone.
+    let short = options.iter().all(|(o, kana)| o.chars().count() <= 2 && kana.chars().count() <= 4);
+    let grid = match options.len() {
+        4 if short => "grid-cols-4",
+        3 if short => "grid-cols-3",
+        _ => "grid-cols-2",
+    };
     let beside = {
-        let text = text.clone();
-        move || sentence_reading_beside(&text, reading).map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })
+        let (text, reading) = (text.clone(), reading.clone());
+        move || sentence_reading_beside(&text, &reading).map(|r| view! { <p class="font-jp text-xs text-zinc-500 dark:text-dim-400" lang="ja">{r}</p> })
     };
     let no_speech = !speech::is_supported();
     view! {
@@ -390,6 +432,7 @@ fn ChoiceView(
                 <span class="px-1 font-bold text-sakura-600 dark:text-sakura-400">{gap}</span>
                 {after}
             </p>
+            {(!hint.is_empty()).then(|| view! { <p class="font-jp text-base text-sakura-600 dark:text-sakura-400" lang="ja">{hint}</p> })}
             <p class="text-sm italic text-zinc-600 dark:text-dim-300">{english}</p>
         </div>
         <ol class=format!("max-w-md mx-auto grid {grid} gap-2") aria-label="What fits the gap?">
@@ -409,7 +452,7 @@ fn ChoiceView(
                     view! {
                         <li>
                             <button type="button" lang="ja" class=class disabled=move || picked.get().is_some() on:click=move |_| pick.run(i)>
-                                <span class="block">{written}</span>
+                                <span class=if one_kanji { "block text-3xl" } else { "block" }>{written}</span>
                                 {(!kana.is_empty()).then(|| view! { <span class="block text-[11px] font-normal opacity-70">{kana}</span> })}
                             </button>
                         </li>
@@ -425,7 +468,7 @@ fn ChoiceView(
                             {move || if picked.get() == Some(answer) { "Right." } else { "Not quite." }}
                         </p>
                         <p class="font-jp text-base text-zinc-900 dark:text-white" lang="ja">
-                            <RubySentence text=text.clone() reading />
+                            <RubySentence text=text.clone() reading=reading.clone() />
                         </p>
                         {beside.clone()}
                         {notes.iter().map(|n| view! { <p class="text-sm text-zinc-700 dark:text-dim-200">{n.clone()}</p> }).collect_view()}
@@ -568,10 +611,10 @@ fn missed(ask: &Ask) -> Missed {
                 answer_reading: String::new(),
             }
         }
-        Ask::Pair(..) | Ask::Particle(_) => {
+        Ask::Pair(..) | Ask::Particle(_) | Ask::Counter(_) | Ask::Similar(_) => {
             let Some(c) = ask.choice() else { return Missed::default() };
             let (answer, answer_reading) = c.options[c.answer].clone();
-            Missed { text: c.text, reading: c.reading.to_owned(), about: c.english.to_owned(), answer, answer_reading }
+            Missed { text: c.text, reading: c.reading, about: c.english, answer, answer_reading }
         }
         Ask::Form(..) | Ask::Number(_) => {
             let Some(t) = typed_of(ask) else { return Missed::default() };

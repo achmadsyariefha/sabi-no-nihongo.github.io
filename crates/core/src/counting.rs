@@ -253,6 +253,12 @@ pub fn question(scores: &Scores, recent: &[&str], mut rand_below: impl FnMut(usi
     Some(ask(things[rand_below(things.len())], rand_below))
 }
 
+/// A question about a thing that takes `counter`.
+pub fn about(counter: &str, mut rand_below: impl FnMut(usize) -> usize) -> Option<Question> {
+    let things: Vec<_> = THINGS.iter().filter(|t| t.counter == counter).collect();
+    (!things.is_empty()).then(|| ask(things[rand_below(things.len())], rand_below))
+}
+
 /// A question about `thing`.
 pub fn ask(thing: &'static Thing, mut rand_below: impl FnMut(usize) -> usize) -> Question {
     let (least, most) = COUNTS;
@@ -332,7 +338,9 @@ mod tests {
         history.extend((0..5).map(|_| ev("number:pick:hon", true)));
         let s = scores(&history);
         assert_eq!(s.keys().copied().collect::<Vec<_>>(), ["hon", "mai"]);
-        assert!(crate::mistakes::mistakes(&history, 1).is_empty(), "not in the notebook");
+        assert_eq!(crate::mistakes::mistakes(&history, 1).len(), 1, "mai was missed last time");
+        assert!(counters().all(|c| about(c.id, |_| 0).is_some_and(|q| q.right().set == c.id)));
+        assert_eq!(about("tsu", |_| 0), None);
         assert_eq!(numbers::scores(&history).sets.len(), 1, "nor in the reading quiz's scores");
         let total: usize = counters().map(|c| s.get(c.id).copied().unwrap_or_default().weight()).sum();
         let mut count = BTreeMap::new();

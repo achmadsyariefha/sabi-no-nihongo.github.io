@@ -396,6 +396,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **50 — Kanji group practice** | A round on one kanji group's words: readings, then meanings (see §55) |
 | **51 — Pick the counter** | A quiz on which counter a thing takes, and five more counters (see §56) |
 | **52 — Similar kanji** | A quiz on kanji that look alike: fill the gap in a word (see §57) |
+| **53 — Counters and similar kanji in mixed practice** | Both join mixed practice and the mistakes notebook (see §48, §50) |
 
 ---
 
@@ -823,11 +824,11 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs, particles and, since Phase 47, sentence building (`Kind::Sentences`, the same `BuildView` as Study → Sentences, the last 30 sentences waiting). Kanji and listening stay in their own quizzes: listening needs sound on, and the kanji quiz is about your saved words |
+| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs, particles and, since Phase 47, sentence building (`Kind::Sentences`, the same `BuildView` as Study → Sentences, the last 30 sentences waiting), counters (§56) and similar kanji (§57) since Phase 53, and those need no saved words. The kanji quiz and listening stay on their own: listening needs sound on, and the kanji quiz is about your saved words |
 | Which kind | `core::mixed::next_kind`: each kind that can be asked weighs 1, or 2 if it has weak items (under 80% of its last 5), and never the kind just asked. Word forms count only once the dictionary is loaded and you have a verb or adjective |
 | Which question | Each kind's own pick, as in its quiz: grammar at the level chosen in Study → Grammar, basic word forms, any number set, and particles not asked lately |
 | Answers | The same history ids as each quiz (§31, §39, §42, §45, §47), so they count toward its scores, today's study goal and the streak; there is no separate mixed score |
-| Views | Fill the gap (grammar, verb pairs, particles: `core::mixed::Choice`) or type the answer (word forms, numbers, checked as in their quizzes). Rounds as in §44; going over what was missed asks those questions again |
+| Views | Fill the gap (grammar, verb pairs, particles, counters, similar kanji: `core::mixed::Choice`) or type the answer (word forms, numbers, checked as in their quizzes). Rounds as in §44; going over what was missed asks those questions again |
 
 ## 49. Word form cards (Phase 42)
 
@@ -845,10 +846,10 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| What | A card at the top of Study → Overview listing what you got wrong, and **Practise these**. Hidden while there is nothing in it |
-| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair, particle and sentence building quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, kanji and listening have their own reviews and are left out |
-| Granularity | Answers are kept by topic (a point, a form, a number item or set, a pair, a particle), not by question (§39, §45, §47), so the notebook lists topics. No new data is stored or synced: it is worked out from the answer history |
-| Practice | A mixed practice round (§48) of a fresh question about each topic, the latest first, at most 20: `grammar_quiz::about`, `numbers::about`, a random example of the pair or sentence of the particle, and a form for one of your words that has it (the dictionary is loaded first). **New round** builds it again from what is still in the notebook; going over what was missed works as in §44 |
+| What | A card at the top of Study → Overview listing what you got wrong, and **Practise these**. Hidden while there is nothing in it, though a round under way stays until it is closed (Phase 53; before, getting the last one right hid the answer and the results) |
+| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair, particle, sentence building, counter and similar kanji quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, the kanji quiz and listening have their own reviews and are left out |
+| Granularity | Answers are kept by topic (a point, a form, a number item or set, a pair, a particle, a counter, a kanji), not by question (§39, §45, §47), so the notebook lists topics. No new data is stored or synced: it is worked out from the answer history |
+| Practice | A mixed practice round (§48) of a fresh question about each topic, the latest first, at most 20: `grammar_quiz::about`, `numbers::about`, a random example of the pair or sentence of the particle, a thing the counter is for (`counting::about`), the kanji in one of your words or its built-in one (`similar_kanji::about`), and a form for one of your words that has it (the dictionary is loaded first). **New round** builds it again from what is still in the notebook; going over what was missed works as in §44 |
 
 ## 51. Sentence building (Phase 45)
 
@@ -903,7 +904,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | What | A second quiz on Study → Numbers: a thing and how many (2 to 10) in English and Japanese, and the same number with four counters. §42's quiz asks how a count is read; this asks which counter to use |
 | Data | `core::counting::THINGS`, written for this app: 125 things over 13 counters, at least 6 for each. つ is left out, as it would do for most things |
 | Fair choices | A thing lists other counters people use for it (匹 for うさぎ, 着 for シャツ), and those are never offered. One wrong counter is a similar one if it can be (匹, 頭, 羽; 枚, 着, 足) |
-| Answers | `number:pick:<counter>`, so they count in the Numbers figures and the weekly summary. Scored per counter and weighted with `core::score`, apart from the reading quiz's scores; the last 30 things wait. Not in mixed practice or the mistakes notebook |
+| Answers | `number:pick:<counter>`, so they count in the Numbers figures and the weekly summary. Scored per counter and weighted with `core::score`, apart from the reading quiz's scores; the last 30 things wait. In mixed practice and the mistakes notebook since Phase 53 |
 | Older versions | Count these answers as Numbers and leave them out of what was missed most |
 
 ## 57. Similar kanji (Phase 52)
@@ -913,7 +914,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | What | A second quiz on Study → Kanji: a word with one kanji left out, its reading and meaning, and up to four look-alikes. After answering, the options side by side with their meanings (kanji list) and a word each. Works with no saved words |
 | Data | `core::similar_kanji::SETS`, written for this app: 212 kanji in 55 sets of 3 to 6, each kanji in one set, with a word each. The words and readings were checked against the shipped JMdict list, including that no look-alike in the gap makes another word with the same reading. A test checks that no word contains another kanji of its set |
 | Your words | Half the questions are about a kanji in your words, with one of those words, while any is left that wasn't asked lately. A plain weight would hardly show them to someone with few words. Words holding two kanji of the set, or whose meaning or reading shows the kanji, aren't used |
-| Answers | `kanji:similar:<kanji>`. `ReviewEvent::kanji` reads both forms, so they count in the Kanji figures, statistics and weekly summary, but scores for picking are kept apart and `kanji_srs` doesn't change |
+| Answers | `kanji:similar:<kanji>`. `ReviewEvent::kanji` reads both forms, so they count in the Kanji figures, statistics and weekly summary, but scores for picking are kept apart and `kanji_srs` doesn't change. In mixed practice and the mistakes notebook since Phase 53 |
 | Older versions | Know these as kanji answers (by the prefix) but not which kanji, so they leave them out of the Kanji figures |
 
 ## 58. Open questions

@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::conjugate;
 use sabi_core::mistakes::{self, Mistake, Topic};
-use sabi_core::{grammar_quiz, numbers};
+use sabi_core::{counting, grammar_quiz, numbers, similar_kanji};
 
 use crate::components::mixed_practice::{Ask, MixedQuiz};
 use crate::services::random::random_below;
@@ -29,6 +29,10 @@ pub fn MistakesNotebook() -> impl IntoView {
     // Questions about the latest mistakes, fresh each round. Word forms are
     // asked about one of your words that has the form.
     let plan = Callback::new(move |()| {
+        // A new round once everything was got right: nothing to ask.
+        if list.with_untracked(Vec::is_empty) {
+            practising.set(false);
+        }
         let words = dictionary::loaded().map(|d| state.entries.with_untracked(|e| conjugate::your_words(e, &d))).unwrap_or_default();
         let number_scores = state.history.with_untracked(|h| numbers::scores(h));
         list.with_untracked(|l| {
@@ -46,6 +50,8 @@ pub fn MistakesNotebook() -> impl IntoView {
                         (!ss.is_empty()).then(|| Ask::Particle(ss[random_below(ss.len())].id))
                     }
                     Topic::Sentence(l) => Some(Ask::Sentence(l.id.as_str())),
+                    Topic::Counter(c) => counting::about(c.id, random_below).map(Ask::Counter),
+                    Topic::Similar(k) => state.entries.with_untracked(|e| similar_kanji::about(*k, e, random_below)).map(Ask::Similar),
                 })
                 .take(MOST)
                 .collect()
@@ -71,7 +77,8 @@ pub fn MistakesNotebook() -> impl IntoView {
     };
 
     view! {
-        <Show when=move || !list.with(Vec::is_empty)>
+        // Stays to the end of a round, so the last answer and the results show.
+        <Show when=move || practising.get() || !list.with(Vec::is_empty)>
             <section class="rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900 p-4 sm:p-5 space-y-4" aria-label="Mistakes notebook">
                 <div class="flex items-center justify-between gap-3">
                     <div class="min-w-0">
@@ -79,6 +86,9 @@ pub fn MistakesNotebook() -> impl IntoView {
                         <p class="text-xs text-zinc-600 dark:text-dim-300">
                             {move || {
                                 let n = list.with(Vec::len);
+                                if n == 0 {
+                                    return "Nothing left: you got them all right.".to_owned();
+                                }
                                 format!(
                                     "{n} {} you missed last time, in the last {} days. Get one right and it leaves.",
                                     if n == 1 { "thing" } else { "things" },
