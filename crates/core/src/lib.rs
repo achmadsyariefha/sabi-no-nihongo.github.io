@@ -23,6 +23,7 @@ pub mod group_practice;
 pub mod history;
 pub mod import;
 pub mod kanji;
+pub mod keigo;
 pub mod listening;
 pub mod lists;
 pub mod mistakes;

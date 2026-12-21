@@ -246,6 +246,11 @@ pub fn ReviewStatsPanel() -> impl IntoView {
             sabi_core::building::line_by_id(id).map(|l| l.japanese.clone()).unwrap_or_default()
         })
     };
+    let keigo = move || {
+        quiz_tile("Keigo quiz (30 days)", stats.with(|s| s.keigo.clone()), |id| {
+            sabi_core::keigo::word_by_id(id).map(|w| w.plain.0.to_owned()).unwrap_or_default()
+        })
+    };
     let missed = move || {
         let list = stats.with(|s| s.most_missed.clone());
         (!list.is_empty()).then(|| {
@@ -303,6 +308,7 @@ pub fn ReviewStatsPanel() -> impl IntoView {
             {pairs}
             {particles}
             {building}
+            {keigo}
         </section>
     }
 }

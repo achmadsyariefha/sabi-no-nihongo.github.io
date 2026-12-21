@@ -21,6 +21,7 @@ pub mod jlpt_badge;
 pub mod list_picker;
 pub mod listening_study;
 pub mod kanji_study;
+pub mod keigo_study;
 pub mod mistakes;
 pub mod mixed_practice;
 pub mod numbers_study;

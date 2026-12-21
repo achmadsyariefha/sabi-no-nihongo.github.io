@@ -398,6 +398,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **52 — Similar kanji** | A quiz on kanji that look alike: fill the gap in a word (see §57) |
 | **53 — Counters and similar kanji in mixed practice** | Both join mixed practice and the mistakes notebook (see §48, §50) |
 | **54 — Verb pairs in context** | A quiz on which verb of a pair, with its particle, says what you mean (see §58) |
+| **55 — Keigo** | A Study tab with respectful and humble verbs, and a quiz on which fits (see §59) |
 
 ---
 
@@ -825,11 +826,11 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs, particles and, since Phase 47, sentence building (`Kind::Sentences`, the same `BuildView` as Study → Sentences, the last 30 sentences waiting), counters (§56) and similar kanji (§57) since Phase 53, and those need no saved words. The kanji quiz and listening stay on their own: listening needs sound on, and the kanji quiz is about your saved words |
+| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs, particles and, since Phase 47, sentence building (`Kind::Sentences`, the same `BuildView` as Study → Sentences, the last 30 sentences waiting), counters (§56) and similar kanji (§57) since Phase 53 and keigo (§59) since Phase 55, and those need no saved words. The kanji quiz and listening stay on their own: listening needs sound on, and the kanji quiz is about your saved words |
 | Which kind | `core::mixed::next_kind`: each kind that can be asked weighs 1, or 2 if it has weak items (under 80% of its last 5), and never the kind just asked. Word forms count only once the dictionary is loaded and you have a verb or adjective |
 | Which question | Each kind's own pick, as in its quiz: grammar at the level chosen in Study → Grammar, basic word forms, any number set, and particles not asked lately |
 | Answers | The same history ids as each quiz (§31, §39, §42, §45, §47), so they count toward its scores, today's study goal and the streak; there is no separate mixed score |
-| Views | Fill the gap (grammar, verb pairs, particles, counters, similar kanji: `core::mixed::Choice`) or type the answer (word forms, numbers, checked as in their quizzes). Rounds as in §44; going over what was missed asks those questions again |
+| Views | Fill the gap (grammar, verb pairs, particles, counters, similar kanji, keigo: `core::mixed::Choice`) or type the answer (word forms, numbers, checked as in their quizzes). Rounds as in §44; going over what was missed asks those questions again |
 
 ## 49. Word form cards (Phase 42)
 
@@ -848,7 +849,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Concern | Choice |
 |---|---|
 | What | A card at the top of Study → Overview listing what you got wrong, and **Practise these**. Hidden while there is nothing in it, though a round under way stays until it is closed (Phase 53; before, getting the last one right hid the answer and the results) |
-| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair, particle, sentence building, counter and similar kanji quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, the kanji quiz and listening have their own reviews and are left out |
+| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair, particle, sentence building, counter, similar kanji and keigo quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, the kanji quiz and listening have their own reviews and are left out |
 | Granularity | Answers are kept by topic (a point, a form, a number item or set, a pair, a particle, a counter, a kanji), not by question (§39, §45, §47), so the notebook lists topics. No new data is stored or synced: it is worked out from the answer history |
 | Practice | A mixed practice round (§48) of a fresh question about each topic, the latest first, at most 20: `grammar_quiz::about`, `numbers::about`, a random example of the pair or sentence of the particle, a thing the counter is for (`counting::about`), the kanji in one of your words or its built-in one (`similar_kanji::about`), and a form for one of your words that has it (the dictionary is loaded first). **New round** builds it again from what is still in the notebook; going over what was missed works as in §44 |
 
@@ -927,6 +928,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Only two choices | A wrong particle with the right verb isn't offered: it is often good Japanese for something else (ドアを開きました with ひらく, or パンが焼けました as "could bake") |
 | Answers | `pair:<id>`, the same as §45, so both quizzes share a pair's score, the mistakes notebook and the weekly summary, and older versions understand them. Mixed practice and the notebook still ask with the §45 sentences |
 
-## 59. Open questions
+## 59. Keigo (Phase 55)
+
+| Concern | Choice |
+|---|---|
+| Data | `core::keigo`, written for this app: 16 everyday verbs, each with its respectful and humble verb, and 64 sentences, two for each side. A sentence keeps only the ending in its gap (ます, ました) and the verb's stem is put in, so all four choices have the same ending. A test checks the stems of the verbs JMdict has against `core::conjugate` |
+| One answer | Choices are the word's two verbs and another word's two. Words that come too close are never offered together (`CLOSE`): 伺う can also mean go, いただく is both eat and receive, and a letter can be 拝見 or 拝読 |
+| Who | The sentence or its English says who does it. Some are about the speaker's family or staff, told to an outsider, where the humble verb is right |
+| Left out | Forms made by rule for any verb (お + stem + になる / する) appear only where a word has no verb of its own, such as 待つ. 丁重語 isn't told apart from 謙譲語: 参る, おる, 申す and いたす are listed as humble, as most textbooks do |
+| Answers | History events with the id `keigo:<word id>`, as in §47. Older versions count them in their word accuracy, as with §39 |
+| Where | A Keigo tab, a card on the Overview, a tile in Your progress, the weekly summary, mixed practice (§48) and the mistakes notebook (§50). The quiz uses mixed practice's `ChoiceView` and `mixed::Choice` |
+
+## 60. Open questions
 
 None blocking. Decisions are recorded in §1.1.

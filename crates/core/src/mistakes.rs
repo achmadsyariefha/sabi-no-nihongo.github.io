@@ -1,6 +1,6 @@
 //! The mistakes notebook (Phase 43): what you got wrong lately in the
 //! grammar, word form, number, verb pair, particle, sentence building
-//! (Phase 47), counter and similar kanji (Phase 53) quizzes (and in mixed
+//! (Phase 47), counter, similar kanji (Phase 53) and keigo (Phase 55) quizzes (and in mixed
 //! practice, which uses the same answers). Something is in it while
 //! your last answer about it was wrong, within [`WINDOW_DAYS`]; get it
 //! right once and it leaves.
@@ -40,6 +40,7 @@ pub enum Topic {
     Counter(&'static Counter),
     /// A kanji taken for one that looks like it.
     Similar(char),
+    Keigo(&'static crate::keigo::Word),
 }
 
 impl Topic {
@@ -64,6 +65,9 @@ impl Topic {
         if let Some(p) = e.particle() {
             return Some(Topic::Particle(p));
         }
+        if let Some(w) = e.keigo() {
+            return Some(Topic::Keigo(w));
+        }
         // Other kanji answers have their own reviews.
         if let Some(k) = similar_kanji::asked(e) {
             return Some(Topic::Similar(k));
@@ -81,6 +85,7 @@ impl Topic {
             Topic::Sentence(_) => Kind::Sentences,
             Topic::Counter(_) => Kind::Counters,
             Topic::Similar(_) => Kind::SimilarKanji,
+            Topic::Keigo(_) => Kind::Keigo,
         }
     }
 
@@ -96,6 +101,7 @@ impl Topic {
             Topic::Sentence(l) => l.japanese.clone(),
             Topic::Counter(c) => format!("〜{}", c.written),
             Topic::Similar(k) => k.to_string(),
+            Topic::Keigo(w) => w.title(),
         }
     }
 
@@ -109,6 +115,7 @@ impl Topic {
             Topic::Particle(p) => p.uses.to_owned(),
             Topic::Sentence(l) => l.english.clone(),
             Topic::Counter(c) => format!("For {}", c.about),
+            Topic::Keigo(w) => format!("Respectful / humble for: {}", w.meaning),
             Topic::Similar(k) => {
                 let others: Vec<_> = similar_kanji::set_of(*k).unwrap_or_default().iter().map(|f| f.kanji).filter(|o| o != k).map(String::from).collect();
                 format!("Looks like {}", others.join("、"))
