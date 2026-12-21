@@ -1,13 +1,13 @@
 //! Mixed practice on Today (Phase 41): one round with questions from
 //! grammar, word forms, numbers, verb pairs, particles, sentence building,
-//! counters, similar kanji and keigo, weaker ones first, so there's no quiz to pick (see `sabi_core::mixed`).
+//! counters, similar kanji, keigo and giving, weaker ones first, so there's no quiz to pick (see `sabi_core::mixed`).
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sabi_core::conjugate::{self, Form, YourWord};
 use sabi_core::mixed::{self, Choice, Kind};
 use sabi_core::numbers::{self, Item};
-use sabi_core::{building, counting, grammar, grammar_quiz, keigo, particles, similar_kanji, verb_pairs};
+use sabi_core::{building, counting, giving, grammar, grammar_quiz, keigo, particles, similar_kanji, verb_pairs};
 
 use crate::components::furigana::{RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
@@ -39,6 +39,7 @@ pub(crate) enum Ask {
     Counter(counting::Question),
     Similar(similar_kanji::Question),
     Keigo(keigo::Question),
+    Giving(giving::Question),
 }
 
 impl Ask {
@@ -53,6 +54,7 @@ impl Ask {
             Ask::Counter(_) => Kind::Counters,
             Ask::Similar(_) => Kind::SimilarKanji,
             Ask::Keigo(_) => Kind::Keigo,
+            Ask::Giving(_) => Kind::Giving,
         }
     }
 
@@ -62,6 +64,7 @@ impl Ask {
             Ask::Counter(ref q) => Some(Choice::counter(q.clone())),
             Ask::Similar(ref q) => Some(Choice::similar(q.clone())),
             Ask::Keigo(ref q) => Some(Choice::keigo(q.clone())),
+            Ask::Giving(ref q) => Some(Choice::giving(q.clone())),
             Ask::Grammar(id, example) => grammar_quiz::again(grammar::point(id)?, example, random_below).and_then(Choice::grammar),
             Ask::Pair(id, transitive) => verb_pairs::ask(verb_pairs::pair_by_id(id)?, transitive, random_below).map(Choice::pair),
             Ask::Particle(id) => particles::ask(particles::sentence_by_id(id)?, random_below).map(Choice::particle),
@@ -143,7 +146,7 @@ pub fn MixedPractice() -> impl IntoView {
                 <div class="min-w-0">
                     <h2 class="text-sm font-bold text-zinc-900 dark:text-white">"Mixed practice"</h2>
                     <p class="text-xs text-zinc-600 dark:text-dim-300">
-                        "Grammar, word forms, numbers, counters, verb pairs, particles, similar kanji, keigo and sentence building in one round, the ones you miss more often."
+                        "Grammar, word forms, numbers, counters, verb pairs, particles, similar kanji, keigo, giving and receiving, and sentence building in one round, the ones you miss more often."
                     </p>
                 </div>
                 <button
@@ -184,6 +187,7 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     let counter_scores = Memo::new(move |_| state.history.with(|h| counting::scores(h)));
     let similar_scores = Memo::new(move |_| state.history.with(|h| similar_kanji::scores(h)));
     let keigo_scores = Memo::new(move |_| state.history.with(|h| keigo::scores(h)));
+    let giving_scores = Memo::new(move |_| state.history.with(|h| giving::scores(h)));
 
     // Your verbs and adjectives, once the dictionary is in; until then
     // there are no word form questions.
@@ -218,6 +222,7 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     let recent_things = StoredValue::new(Vec::<&'static str>::new());
     let recent_kanji = StoredValue::new(Vec::<char>::new());
     let recent_keigo = StoredValue::new(Vec::<&'static str>::new());
+    let recent_giving = StoredValue::new(Vec::<&'static str>::new());
     let built = RwSignal::new(None::<building::Question>);
     let last_place = StoredValue::new(None::<usize>);
 
@@ -234,6 +239,7 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
             Kind::Counters => counter_scores.with_untracked(|s| s.values().any(|v| v.is_weak())),
             Kind::SimilarKanji => similar_scores.with_untracked(|s| s.values().any(|v| v.is_weak())),
             Kind::Keigo => keigo_scores.with_untracked(|s| keigo::tally(s).0 > 0),
+            Kind::Giving => giving_scores.with_untracked(|s| giving::tally(s).0 > 0),
         };
         let kinds: Vec<(Kind, bool)> = Kind::ALL.iter().filter(|&&k| k != Kind::Forms || has_words).map(|&k| (k, weak(k))).collect();
         match mixed::next_kind(&kinds, last, random_below)? {
@@ -300,6 +306,16 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
                     }
                 });
                 Some(Ask::Keigo(q))
+            }
+            Kind::Giving => {
+                let q = recent_giving.with_value(|r| giving_scores.with_untracked(|s| giving::question(s, r, random_below)))?;
+                recent_giving.update_value(|r| {
+                    r.push(q.line.key());
+                    if r.len() > 20 {
+                        r.remove(0);
+                    }
+                });
+                Some(Ask::Giving(q))
             }
         }
     };
@@ -416,7 +432,8 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     }
 }
 
-/// A gap and what might fill it. Also the keigo quiz (Phase 55).
+/// A gap and what might fill it. Also the keigo (Phase 55)
+/// and giving (Phase 56) quizzes.
 #[component]
 pub(crate) fn ChoiceView(
     choice: Choice,
@@ -435,6 +452,7 @@ pub(crate) fn ChoiceView(
     let grid = match options.len() {
         4 if short => "grid-cols-4",
         3 if short => "grid-cols-3",
+        3 => "grid-cols-1",
         _ => "grid-cols-2",
     };
     let beside = {
@@ -628,7 +646,7 @@ fn missed(ask: &Ask) -> Missed {
                 answer_reading: String::new(),
             }
         }
-        Ask::Pair(..) | Ask::Particle(_) | Ask::Counter(_) | Ask::Similar(_) | Ask::Keigo(_) => {
+        Ask::Pair(..) | Ask::Particle(_) | Ask::Counter(_) | Ask::Similar(_) | Ask::Keigo(_) | Ask::Giving(_) => {
             let Some(c) = ask.choice() else { return Missed::default() };
             let (answer, answer_reading) = c.options[c.answer].clone();
             Missed { text: c.text, reading: c.reading, about: c.english, answer, answer_reading }

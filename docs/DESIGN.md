@@ -399,6 +399,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **53 — Counters and similar kanji in mixed practice** | Both join mixed practice and the mistakes notebook (see §48, §50) |
 | **54 — Verb pairs in context** | A quiz on which verb of a pair, with its particle, says what you mean (see §58) |
 | **55 — Keigo** | A Study tab with respectful and humble verbs, and a quiz on which fits (see §59) |
+| **56 — Giving and receiving** | A Study tab for あげる, くれる and もらう, with a quiz (see §60) |
 
 ---
 
@@ -826,11 +827,11 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs, particles and, since Phase 47, sentence building (`Kind::Sentences`, the same `BuildView` as Study → Sentences, the last 30 sentences waiting), counters (§56) and similar kanji (§57) since Phase 53 and keigo (§59) since Phase 55, and those need no saved words. The kanji quiz and listening stay on their own: listening needs sound on, and the kanji quiz is about your saved words |
+| What | A card on Today that runs one round with questions from grammar, word forms, numbers, verb pairs, particles and, since Phase 47, sentence building (`Kind::Sentences`, the same `BuildView` as Study → Sentences, the last 30 sentences waiting), counters (§56) and similar kanji (§57) since Phase 53, keigo (§59) since Phase 55 and giving (§60) since Phase 56, and those need no saved words. The kanji quiz and listening stay on their own: listening needs sound on, and the kanji quiz is about your saved words |
 | Which kind | `core::mixed::next_kind`: each kind that can be asked weighs 1, or 2 if it has weak items (under 80% of its last 5), and never the kind just asked. Word forms count only once the dictionary is loaded and you have a verb or adjective |
 | Which question | Each kind's own pick, as in its quiz: grammar at the level chosen in Study → Grammar, basic word forms, any number set, and particles not asked lately |
 | Answers | The same history ids as each quiz (§31, §39, §42, §45, §47), so they count toward its scores, today's study goal and the streak; there is no separate mixed score |
-| Views | Fill the gap (grammar, verb pairs, particles, counters, similar kanji, keigo: `core::mixed::Choice`) or type the answer (word forms, numbers, checked as in their quizzes). Rounds as in §44; going over what was missed asks those questions again |
+| Views | Fill the gap (grammar, verb pairs, particles, counters, similar kanji, keigo, giving: `core::mixed::Choice`) or type the answer (word forms, numbers, checked as in their quizzes). Rounds as in §44; going over what was missed asks those questions again |
 
 ## 49. Word form cards (Phase 42)
 
@@ -849,7 +850,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Concern | Choice |
 |---|---|
 | What | A card at the top of Study → Overview listing what you got wrong, and **Practise these**. Hidden while there is nothing in it, though a round under way stays until it is closed (Phase 53; before, getting the last one right hid the answer and the results) |
-| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair, particle, sentence building, counter, similar kanji and keigo quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, the kanji quiz and listening have their own reviews and are left out |
+| What counts | `core::mistakes::mistakes`: for each answer id of the grammar, form, number, verb pair, particle, sentence building, counter, similar kanji, keigo and giving quizzes (and mixed practice, which uses the same ids), the last answer in the last 30 days was wrong. Words, the kanji quiz and listening have their own reviews and are left out |
 | Granularity | Answers are kept by topic (a point, a form, a number item or set, a pair, a particle, a counter, a kanji), not by question (§39, §45, §47), so the notebook lists topics. No new data is stored or synced: it is worked out from the answer history |
 | Practice | A mixed practice round (§48) of a fresh question about each topic, the latest first, at most 20: `grammar_quiz::about`, `numbers::about`, a random example of the pair or sentence of the particle, a thing the counter is for (`counting::about`), the kanji in one of your words or its built-in one (`similar_kanji::about`), and a form for one of your words that has it (the dictionary is loaded first). **New round** builds it again from what is still in the notebook; going over what was missed works as in §44 |
 
@@ -939,6 +940,17 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Answers | History events with the id `keigo:<word id>`, as in §47. Older versions count them in their word accuracy, as with §39 |
 | Where | A Keigo tab, a card on the Overview, a tile in Your progress, the weekly summary, mixed practice (§48) and the mistakes notebook (§50). The quiz uses mixed practice's `ChoiceView` and `mixed::Choice` |
 
-## 60. Open questions
+## 60. Giving and receiving (Phase 56)
+
+| Concern | Choice |
+|---|---|
+| Data | `core::giving`, written for this app: あげる, くれる and もらう, and the same three after a て-form, each with a pattern, a rule and six sentences. As in §59 a sentence keeps only its ending in the gap. A test checks the forms against `core::conjugate` |
+| One answer | The choices are always the three verbs. 私は友達に本を＿＿ takes both あげました and もらいました, so the English, shown with the question, says which way it goes |
+| After answering | Who gives and who gets ("From your friend to you."), then the rule |
+| Polite verbs | 差し上げる, くださる and いただく are in Keigo (§59), not here |
+| Answers | History events with the id `giving:<verb id>`, as in §47. Older versions count them in their word accuracy, as with §39 |
+| Where | A Giving tab, a card on the Overview, a tile in Your progress, the weekly summary, mixed practice (§48) and the mistakes notebook (§50) |
+
+## 61. Open questions
 
 None blocking. Decisions are recorded in §1.1.

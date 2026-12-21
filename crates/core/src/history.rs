@@ -97,10 +97,14 @@ pub fn build_event_id(line: &crate::building::Line) -> String {
 /// Ids of keigo answers (Phase 55) start with this, then the word's id.
 pub const KEIGO_PREFIX: &str = "keigo:";
 
+/// Ids of giving and receiving answers (Phase 56) start with this, then the
+/// verb's id.
+pub const GIVING_PREFIX: &str = "giving:";
+
 impl ReviewEvent {
     /// Whether this is an answer about a saved word, not from the kanji,
     /// grammar, word forms, listening, numbers, verb pairs, particles, sentence
-    /// building or keigo quizzes.
+    /// building, keigo or giving quizzes.
     pub fn is_word(&self) -> bool {
         !self.is_kanji()
             && !crate::grammar::is_grammar_tag(&self.id)
@@ -111,11 +115,17 @@ impl ReviewEvent {
             && !self.id.starts_with(PARTICLE_PREFIX)
             && !self.id.starts_with(BUILD_PREFIX)
             && !self.id.starts_with(KEIGO_PREFIX)
+            && !self.id.starts_with(GIVING_PREFIX)
     }
 
     /// The sentence this answer built, if this version knows it.
     pub fn built(&self) -> Option<&'static crate::building::Line> {
         crate::building::line_by_id(self.id.strip_prefix(BUILD_PREFIX)?)
+    }
+
+    /// The giving verb this answer was about, if this version knows it.
+    pub fn giving(&self) -> Option<&'static crate::giving::Verb> {
+        crate::giving::verb_by_id(self.id.strip_prefix(GIVING_PREFIX)?)
     }
 
     /// The keigo word this answer was about, if this version knows it.
@@ -245,8 +255,8 @@ pub struct ReviewStats {
     /// form's id), listening (Phase 33; a word's id or a point's tag), and
     /// numbers (Phase 35; an item's key), verb pairs (Phase 38; the
     /// pair's id), particles (Phase 40; the particle's key), sentence
-    /// building (Phase 45; the sentence's id) and keigo (Phase 55; the
-    /// word's id).
+    /// building (Phase 45; the sentence's id), keigo (Phase 55; the
+    /// word's id) and giving (Phase 56; the verb's id).
     /// The figures above are words
     /// only; the streak counts every answer.
     pub kanji: QuizStats,
@@ -258,6 +268,7 @@ pub struct ReviewStats {
     pub particles: QuizStats,
     pub building: QuizStats,
     pub keigo: QuizStats,
+    pub giving: QuizStats,
 }
 
 /// Answers in a quiz over the last 30 days.
@@ -334,6 +345,7 @@ impl ReviewStats {
         let mut particles: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut building: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut keigo: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+        let mut giving: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut month_start = today;
         for _ in 1..30 {
             month_start = month_start.prev();
@@ -359,6 +371,8 @@ impl ReviewStats {
                 Some((&mut building, l.id.clone()))
             } else if let Some(w) = e.keigo() {
                 Some((&mut keigo, w.id.to_owned()))
+            } else if let Some(v) = e.giving() {
+                Some((&mut giving, v.id.to_owned()))
             } else {
                 e.form().map(|f| (&mut forms, f.id().to_owned()))
             };
@@ -440,6 +454,7 @@ impl ReviewStats {
             particles: QuizStats::new(particles),
             building: QuizStats::new(building),
             keigo: QuizStats::new(keigo),
+            giving: QuizStats::new(giving),
         }
     }
 }
@@ -499,6 +514,7 @@ mod tests {
             ReviewEvent { at: 11 * DAY, id: "particle:ni".into(), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: "particle:from-the-future".into(), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: "keigo:taberu".into(), correct: false, mode: QuizMode::Choice },
+            ReviewEvent { at: 11 * DAY, id: "giving:morau".into(), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: "keigo:from-the-future".into(), correct: false, mode: QuizMode::Choice },
             ReviewEvent { at: 11 * DAY, id: "form:from-the-future".into(), correct: false, mode: QuizMode::Choice },
         ];
@@ -521,6 +537,7 @@ mod tests {
         assert_eq!((s.pairs.answers, s.pairs.missed[0].id.as_str()), (1, "aku-akeru"), "unknown pairs are left out");
         assert_eq!((s.particles.answers, s.particles.missed[0].id.as_str()), (1, "ni"), "unknown particles are left out");
         assert_eq!((s.keigo.answers, s.keigo.missed[0].id.as_str()), (1, "taberu"));
+        assert_eq!((s.giving.answers, s.giving.missed[0].id.as_str()), (1, "morau"));
         assert_eq!(s.streak, 4, "kanji and grammar days count toward the streak");
     }
 
