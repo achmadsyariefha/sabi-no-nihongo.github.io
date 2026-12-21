@@ -145,9 +145,11 @@ impl ReviewEvent {
         crate::grammar::point(self.id.strip_prefix(crate::grammar::PREFIX)?)
     }
 
-    /// The kanji this answer was about, if it is a kanji quiz answer.
+    /// The kanji this answer was about, if it is a kanji quiz answer or one
+    /// about look-alikes ([`crate::similar_kanji`]).
     pub fn kanji(&self) -> Option<char> {
         let rest = self.id.strip_prefix(KANJI_PREFIX)?;
+        let rest = rest.strip_prefix(crate::similar_kanji::MARK).unwrap_or(rest);
         let mut chars = rest.chars();
         let c = chars.next()?;
         chars.next().is_none().then_some(c)

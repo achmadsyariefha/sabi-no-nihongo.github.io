@@ -395,6 +395,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **49 — Group by kanji** | The Vault can group words by the kanji they share (see §54) |
 | **50 — Kanji group practice** | A round on one kanji group's words: readings, then meanings (see §55) |
 | **51 — Pick the counter** | A quiz on which counter a thing takes, and five more counters (see §56) |
+| **52 — Similar kanji** | A quiz on kanji that look alike: fill the gap in a word (see §57) |
 
 ---
 
@@ -905,6 +906,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Answers | `number:pick:<counter>`, so they count in the Numbers figures and the weekly summary. Scored per counter and weighted with `core::score`, apart from the reading quiz's scores; the last 30 things wait. Not in mixed practice or the mistakes notebook |
 | Older versions | Count these answers as Numbers and leave them out of what was missed most |
 
-## 57. Open questions
+## 57. Similar kanji (Phase 52)
+
+| Concern | Choice |
+|---|---|
+| What | A second quiz on Study → Kanji: a word with one kanji left out, its reading and meaning, and up to four look-alikes. After answering, the options side by side with their meanings (kanji list) and a word each. Works with no saved words |
+| Data | `core::similar_kanji::SETS`, written for this app: 212 kanji in 55 sets of 3 to 6, each kanji in one set, with a word each. The words and readings were checked against the shipped JMdict list, including that no look-alike in the gap makes another word with the same reading. A test checks that no word contains another kanji of its set |
+| Your words | Half the questions are about a kanji in your words, with one of those words, while any is left that wasn't asked lately. A plain weight would hardly show them to someone with few words. Words holding two kanji of the set, or whose meaning or reading shows the kanji, aren't used |
+| Answers | `kanji:similar:<kanji>`. `ReviewEvent::kanji` reads both forms, so they count in the Kanji figures, statistics and weekly summary, but scores for picking are kept apart and `kanji_srs` doesn't change |
+| Older versions | Know these as kanji answers (by the prefix) but not which kanji, so they leave them out of the Kanji figures |
+
+## 58. Open questions
 
 None blocking. Decisions are recorded in §1.1.

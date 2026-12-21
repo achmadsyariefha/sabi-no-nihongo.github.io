@@ -7,11 +7,20 @@ use sabi_core::kanji::{self, Kanji, KanjiAsk, KanjiQuestion, YourKanji};
 use sabi_core::srs::Rating;
 
 use crate::components::furigana::{Ruby, reading_beside};
+use crate::components::similar_kanji::SimilarKanji;
 use crate::services::random::random_below;
 use crate::services::{clock, dictionary};
 use crate::state::use_app_state;
 
 const OPTION: &str = "w-full text-left px-4 py-3 rounded-xl border text-sm font-medium transition-colors";
+
+/// The quizzes on this page.
+#[derive(Clone, Copy, PartialEq)]
+enum Quiz {
+    Yours,
+    /// Look-alikes (Phase 52). Needs no saved words.
+    Similar,
+}
 
 #[derive(Clone, PartialEq)]
 enum Load {
@@ -41,7 +50,31 @@ pub fn KanjiStudy() -> impl IntoView {
         state.entries.with(|e| kanji::your_kanji(e, &list))
     });
     let selected = RwSignal::new(None::<char>);
-    let quizzing = RwSignal::new(false);
+    let quizzing = RwSignal::new(None::<Quiz>);
+    let quiz_button = move |quiz: Quiz, label: &'static str| {
+        let on = move || quizzing.get() == Some(quiz);
+        view! {
+            <button
+                type="button"
+                class=move || {
+                    format!(
+                        "px-4 py-2 rounded-full text-xs font-bold {}",
+                        if on() {
+                            "bg-zinc-200 dark:bg-dim-800 text-zinc-700 dark:text-dim-200"
+                        } else {
+                            "bg-sakura-500 hover:bg-sakura-600 text-white"
+                        },
+                    )
+                }
+                on:click=move |_| {
+                    selected.set(None);
+                    quizzing.update(|q| *q = if *q == Some(quiz) { None } else { Some(quiz) });
+                }
+            >
+                {move || if on() { "Stop quiz" } else { label }}
+            </button>
+        }
+    };
 
     let grid = move || {
         yours
@@ -67,7 +100,7 @@ pub fn KanjiStudy() -> impl IntoView {
                         aria-pressed=move || on().to_string()
                         aria-label=format!("{c}, in {n} of your words")
                         on:click=move |_| {
-                            quizzing.set(false);
+                            quizzing.set(None);
                             selected.set(if selected.get_untracked() == Some(c) { None } else { Some(c) });
                         }
                     >
@@ -90,9 +123,13 @@ pub fn KanjiStudy() -> impl IntoView {
             Load::Loading => view! { <p class="py-12 text-center text-sm text-zinc-500 dark:text-dim-400">"Loading the kanji list…"</p> }.into_any(),
             Load::Failed(e) => view! { <p class="py-12 text-center text-sm text-sakura-600 dark:text-sakura-400">{e}</p> }.into_any(),
             Load::Ready if yours.with(Vec::is_empty) => view! {
-                <p class="py-12 text-center text-sm text-zinc-500 dark:text-dim-400">
-                    "No kanji yet. Words you save that are written with kanji show up here."
-                </p>
+                <div class="space-y-4">
+                    <p class="pt-6 text-center text-sm text-zinc-500 dark:text-dim-400">
+                        "No kanji yet. Words you save that are written with kanji show up here. You can practise kanji that look alike without any."
+                    </p>
+                    <div class="flex justify-center">{quiz_button(Quiz::Similar, "Similar kanji")}</div>
+                    {move || (quizzing.get() == Some(Quiz::Similar)).then(|| view! { <SimilarKanji /> })}
+                </div>
             }
             .into_any(),
             Load::Ready => view! {
@@ -110,29 +147,15 @@ pub fn KanjiStudy() -> impl IntoView {
                                 )
                             }}
                         </p>
-                        <button
-                            type="button"
-                            class=move || {
-                                format!(
-                                    "px-4 py-2 rounded-full text-xs font-bold {}",
-                                    if quizzing.get() {
-                                        "bg-zinc-200 dark:bg-dim-800 text-zinc-700 dark:text-dim-200"
-                                    } else {
-                                        "bg-sakura-500 hover:bg-sakura-600 text-white"
-                                    },
-                                )
-                            }
-                            on:click=move |_| {
-                                selected.set(None);
-                                quizzing.update(|q| *q = !*q);
-                            }
-                        >
-                            {move || if quizzing.get() { "Stop quiz" } else { "Quiz me" }}
-                        </button>
+                        <div class="flex flex-wrap gap-2">
+                            {quiz_button(Quiz::Yours, "Quiz me")} {quiz_button(Quiz::Similar, "Similar kanji")}
+                        </div>
                     </div>
-                    <Show when=move || quizzing.get()>
-                        <KanjiQuiz yours=yours />
-                    </Show>
+                    {move || match quizzing.get() {
+                        Some(Quiz::Yours) => view! { <KanjiQuiz yours=yours /> }.into_any(),
+                        Some(Quiz::Similar) => view! { <SimilarKanji /> }.into_any(),
+                        None => ().into_any(),
+                    }}
                     {details}
                     <div class="grid grid-cols-5 sm:grid-cols-8 gap-2" role="group" aria-label="Your kanji">
                         {grid}
