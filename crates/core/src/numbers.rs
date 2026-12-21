@@ -184,6 +184,41 @@ pub const COUNTERS: &[Counter] = &[
             "じゅっかい|じっかい", "なんがい|なんかい",
         ],
     },
+    Counter {
+        id: "tou", written: "頭", sound: "とう", title: "Large animals", about: "cows, horses, elephants",
+        one: "# large animal", many: "# large animals", ask: "how many large animals?",
+        readings: &[
+            "いっとう", "にとう", "さんとう", "よんとう", "ごとう", "ろくとう", "ななとう|しちとう", "はっとう|はちとう", "きゅうとう", "じゅっとう|じっとう", "なんとう",
+        ],
+    },
+    Counter {
+        id: "wa", written: "羽", sound: "わ", title: "Birds", about: "birds, and rabbits",
+        one: "# bird", many: "# birds", ask: "how many birds?",
+        readings: &[
+            "いちわ", "にわ", "さんわ|さんば", "よんわ|よんば", "ごわ", "ろくわ|ろっぱ", "ななわ|しちわ", "はちわ|はっぱ", "きゅうわ", "じゅうわ|じゅっぱ|じっぱ", "なんわ|なんば",
+        ],
+    },
+    Counter {
+        id: "chaku", written: "着", sound: "ちゃく", title: "Clothes", about: "suits, coats, dresses, kimono",
+        one: "# outfit", many: "# outfits", ask: "how many outfits?",
+        readings: &[
+            "いっちゃく", "にちゃく", "さんちゃく", "よんちゃく", "ごちゃく", "ろくちゃく", "ななちゃく|しちちゃく", "はっちゃく|はちちゃく", "きゅうちゃく", "じゅっちゃく|じっちゃく", "なんちゃく",
+        ],
+    },
+    Counter {
+        id: "soku", written: "足", sound: "そく", title: "Pairs of shoes", about: "shoes and socks, by the pair",
+        one: "# pair", many: "# pairs", ask: "how many pairs?",
+        readings: &[
+            "いっそく", "にそく", "さんぞく|さんそく", "よんそく", "ごそく", "ろくそく", "ななそく|しちそく", "はっそく|はちそく", "きゅうそく", "じゅっそく|じっそく", "なんぞく|なんそく",
+        ],
+    },
+    Counter {
+        id: "ken", written: "軒", sound: "けん", title: "Houses and shops", about: "houses, shops, restaurants",
+        one: "# building", many: "# buildings", ask: "how many buildings?",
+        readings: &[
+            "いっけん", "にけん", "さんげん|さんけん", "よんけん", "ごけん", "ろっけん", "ななけん|しちけん", "はっけん|はちけん", "きゅうけん", "じゅっけん|じっけん", "なんげん|なんけん",
+        ],
+    },
 ];
 
 const MONTHS: [&str; 12] =
@@ -336,6 +371,9 @@ pub fn about(key: &str, scores: &Scores, rand_below: impl FnMut(usize) -> usize)
 /// A name for what an answer was about: `三本 (さんぼん)`. `None` if this
 /// version doesn't know it.
 pub fn key_label(key: &str) -> Option<String> {
+    if let Some(c) = crate::counting::picked(key) {
+        return Some(format!("〜{} ({})", c.written, c.title.to_lowercase()));
+    }
     let (set, item) = parse_key(key)?;
     match item {
         Some(i) => Some(format!("{} ({})", i.written(), i.readings()[0])),
@@ -536,14 +574,17 @@ mod tests {
                 'ひ' => ('ぴ', 'び'),
                 'ふ' => ('ぷ', 'ぷ'),
                 'ほ' => ('ぽ', 'ぼ'),
+                // さんぞく and さんげん, but いっそく and いっけん.
+                'そ' => ('そ', 'ぞ'),
+                'け' => ('け', 'げ'),
                 c => (c, c),
             };
             let h = p != first;
-            let doubles = h || "かこさし".contains(first);
+            let doubles = h || "かこけさしそちと".contains(first);
             for i in c.items().into_iter().filter(|i| i.n <= 10) {
                 let (start, change) = match i.n {
                     1 if doubles => ("いっ", p),
-                    6 if h || "かこ".contains(first) => ("ろっ", p),
+                    6 if h || "かこけ".contains(first) => ("ろっ", p),
                     8 if doubles && c.id != "kagetsu" => ("はっ", p),
                     10 if doubles => ("じゅっ", p),
                     3 if c.id == "floor" => ("さん", 'が'),
@@ -675,5 +716,7 @@ mod tests {
         assert_eq!(key_label(BIG).as_deref(), Some("Big numbers"));
         assert_eq!(key_label("hon:99"), None);
         assert_eq!(key_label("future:1"), None);
+        assert_eq!(key_label("pick:hon").as_deref(), Some("〜本 (long things)"));
+        assert_eq!(key_label("pick:tsu"), None, "not in that quiz");
     }
 }

@@ -394,6 +394,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **48 — Build what you hear** | A third listening exercise: hear a sentence and tap its pieces into order, the English shown only after (see §53) |
 | **49 — Group by kanji** | The Vault can group words by the kanji they share (see §54) |
 | **50 — Kanji group practice** | A round on one kanji group's words: readings, then meanings (see §55) |
+| **51 — Pick the counter** | A quiz on which counter a thing takes, and five more counters (see §56) |
 
 ---
 
@@ -758,7 +759,7 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 
 | Concern | Choice |
 |---|---|
-| Data | `core::numbers`, written for this app: 19 counters, each with its readings for 1–10 (hours and months to 12, days to 31, 20 for age) and for 何. Plain numbers to 99,999 are read by rule |
+| Data | `core::numbers`, written for this app: 24 counters (19, and 頭, 羽, 着, 足 and 軒 since Phase 51), each with its readings for 1–10 (hours and months to 12, days to 31, 20 for age) and for 何. Plain numbers to 99,999 are read by rule |
 | Why not by rule | Counter readings have too many exceptions (四時, 二十日, 三階), so they are listed. A test checks the tables against the sound-change rules, so a slip in one shows up |
 | Right answers | The usual reading comes first and is the one shown and spoken; others in use (じっぽん, はちほん, しちにん) count as right. Kana or romaji only: typing the kanji or digits isn't an answer. 一日 is ついたち, as the counter is the day of the month |
 | Irregular | Marked when the reading isn't the number's and the counter's put together |
@@ -894,6 +895,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | View | The Review page's `QuizCard` with hints and keys 1 to 4, and the study quizzes' rounds (§44); the round's length is the group's, not the one chosen for the study quizzes |
 | Answers | Ordinary word answers in the history, by word id and mode, so nothing new is stored or synced. They count toward the goal, streak and figures but don't touch the word's SM-2 schedule, as with Review's own practice |
 
-## 56. Open questions
+## 56. Pick the counter (Phase 51)
+
+| Concern | Choice |
+|---|---|
+| What | A second quiz on Study → Numbers: a thing and how many (2 to 10) in English and Japanese, and the same number with four counters. §42's quiz asks how a count is read; this asks which counter to use |
+| Data | `core::counting::THINGS`, written for this app: 125 things over 13 counters, at least 6 for each. つ is left out, as it would do for most things |
+| Fair choices | A thing lists other counters people use for it (匹 for うさぎ, 着 for シャツ), and those are never offered. One wrong counter is a similar one if it can be (匹, 頭, 羽; 枚, 着, 足) |
+| Answers | `number:pick:<counter>`, so they count in the Numbers figures and the weekly summary. Scored per counter and weighted with `core::score`, apart from the reading quiz's scores; the last 30 things wait. Not in mixed practice or the mistakes notebook |
+| Older versions | Count these answers as Numbers and leave them out of what was missed most |
+
+## 57. Open questions
 
 None blocking. Decisions are recorded in §1.1.

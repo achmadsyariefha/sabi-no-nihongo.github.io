@@ -46,7 +46,8 @@ impl Topic {
         if let Some(f) = e.form() {
             return Some(Topic::Form(f));
         }
-        if let Some(k) = e.number() {
+        // Picking a counter (Phase 51) isn't in mixed practice or here.
+        if let Some(k) = e.number().filter(|k| crate::counting::picked(k).is_none()) {
             return crate::numbers::key_label(k).map(|_| Topic::Number(k.to_owned()));
         }
         if let Some(p) = e.verb_pair() {
