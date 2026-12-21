@@ -1,11 +1,12 @@
 //! Verb pairs on the Study page (Phase 38): 開く and 開ける side by side,
-//! and a quiz that asks which one fits a sentence.
+//! and quizzes that ask which one fits a sentence or a situation (Phase 54).
 
 use leptos::prelude::*;
 use sabi_core::verb_pairs::{self, PAIRS, Pair, Question, Scores};
 
 use crate::components::furigana::{Ruby, RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
+use crate::components::pair_scenes::PairScenes;
 use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds};
 use crate::services::random::random_below;
 use crate::services::speech;
@@ -13,11 +14,39 @@ use crate::state::use_app_state;
 
 const OPTION: &str = "w-full px-4 py-3 rounded-xl border text-center font-jp text-base font-medium transition-colors";
 
+/// The quizzes on this page.
+#[derive(Clone, Copy, PartialEq)]
+enum Quiz {
+    Verb,
+    Context,
+}
+
 #[component]
 pub fn VerbPairsStudy() -> impl IntoView {
     let state = use_app_state();
     let scores = Memo::new(move |_| state.history.with(|h| verb_pairs::scores(h)));
-    let quizzing = RwSignal::new(false);
+    let quizzing = RwSignal::new(None::<Quiz>);
+    let quiz_button = move |quiz: Quiz, label: &'static str| {
+        let on = move || quizzing.get() == Some(quiz);
+        view! {
+            <button
+                type="button"
+                class=move || {
+                    format!(
+                        "px-4 py-2 rounded-full text-xs font-bold {}",
+                        if on() {
+                            "bg-zinc-200 dark:bg-dim-800 text-zinc-700 dark:text-dim-200"
+                        } else {
+                            "bg-sakura-500 hover:bg-sakura-600 text-white"
+                        },
+                    )
+                }
+                on:click=move |_| quizzing.update(|q| *q = if *q == Some(quiz) { None } else { Some(quiz) })
+            >
+                {move || if on() { "Stop quiz" } else { label }}
+            </button>
+        }
+    };
     let open = RwSignal::new(None::<&'static str>);
 
     view! {
@@ -26,31 +55,18 @@ pub fn VerbPairsStudy() -> impl IntoView {
                 <p class="text-sm text-zinc-600 dark:text-dim-300">
                     "Many verbs come in pairs: one for what happens by itself, with が (ドアが開く), and one for what someone does to something, with を (ドアを開ける)."
                 </p>
-                <button
-                    type="button"
-                    class=move || {
-                        format!(
-                            "shrink-0 px-4 py-2 rounded-full text-xs font-bold {}",
-                            if quizzing.get() {
-                                "bg-zinc-200 dark:bg-dim-800 text-zinc-700 dark:text-dim-200"
-                            } else {
-                                "bg-sakura-500 hover:bg-sakura-600 text-white"
-                            },
-                        )
-                    }
-                    on:click=move |_| quizzing.update(|q| *q = !*q)
-                >
-                    {move || if quizzing.get() { "Stop quiz" } else { "Quiz me" }}
-                </button>
+                <div class="shrink-0 flex flex-col gap-2">{quiz_button(Quiz::Verb, "Quiz me")} {quiz_button(Quiz::Context, "In context")}</div>
             </div>
-            <Show when=move || quizzing.get()>
-                <PairsQuiz scores />
-            </Show>
+            {move || match quizzing.get() {
+                Some(Quiz::Verb) => view! { <PairsQuiz scores /> }.into_any(),
+                Some(Quiz::Context) => view! { <PairScenes scores /> }.into_any(),
+                None => ().into_any(),
+            }}
             <ul class="space-y-3">
                 {PAIRS.iter().map(|pair| view! { <PairRow pair scores open /> }).collect_view()}
             </ul>
             <p class="text-[11px] text-zinc-400 dark:text-dim-500">
-                "The figure beside each pair is how many of your last 5 answers were right. The quiz asks more often for pairs you miss or haven't tried."
+                "The figure beside each pair is how many of your last 5 answers were right. The quizzes share it and ask more often for pairs you miss or haven't tried."
             </p>
         </div>
     }
@@ -58,7 +74,7 @@ pub fn VerbPairsStudy() -> impl IntoView {
 
 /// A verb with its particle and meaning.
 #[component]
-fn VerbLine(pair: &'static Pair, transitive: bool) -> impl IntoView {
+pub(crate) fn VerbLine(pair: &'static Pair, transitive: bool) -> impl IntoView {
     let v = pair.verb(transitive);
     view! {
         <span class="flex items-baseline gap-2 min-w-0">

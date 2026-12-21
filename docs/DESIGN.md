@@ -397,6 +397,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **51 — Pick the counter** | A quiz on which counter a thing takes, and five more counters (see §56) |
 | **52 — Similar kanji** | A quiz on kanji that look alike: fill the gap in a word (see §57) |
 | **53 — Counters and similar kanji in mixed practice** | Both join mixed practice and the mistakes notebook (see §48, §50) |
+| **54 — Verb pairs in context** | A quiz on which verb of a pair, with its particle, says what you mean (see §58) |
 
 ---
 
@@ -917,6 +918,15 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Answers | `kanji:similar:<kanji>`. `ReviewEvent::kanji` reads both forms, so they count in the Kanji figures, statistics and weekly summary, but scores for picking are kept apart and `kanji_srs` doesn't change. In mixed practice and the mistakes notebook since Phase 53 |
 | Older versions | Know these as kanji answers (by the prefix) but not which kanji, so they leave them out of the Kanji figures |
 
-## 58. Open questions
+## 58. Verb pairs in context (Phase 54)
+
+| Concern | Choice |
+|---|---|
+| What | A second quiz on Study → Verb pairs, **In context**: a situation in English, and the same noun with each verb of the pair (ドアが開きました / ドアを開けました). The first quiz (§45) gives the particle away; here what you mean decides |
+| Data | `core::pair_scenes::SCENES`, written for this app: for each of the 39 pairs one noun both verbs can take, with a situation for each verb. The Japanese is built with `core::conjugate`: 〜ました, or 〜ています for how things are |
+| Only two choices | A wrong particle with the right verb isn't offered: it is often good Japanese for something else (ドアを開きました with ひらく, or パンが焼けました as "could bake") |
+| Answers | `pair:<id>`, the same as §45, so both quizzes share a pair's score, the mistakes notebook and the weekly summary, and older versions understand them. Mixed practice and the notebook still ask with the §45 sentences |
+
+## 59. Open questions
 
 None blocking. Decisions are recorded in §1.1.
