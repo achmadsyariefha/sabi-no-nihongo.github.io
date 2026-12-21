@@ -133,6 +133,8 @@ pub struct Settings {
     pub fill_blank_typed: bool,
     /// The Study page opens where you left it.
     pub study_tab: StudyTab,
+    /// The Vault groups words by kanji (Phase 49); stays with the device.
+    pub vault_by_kanji: bool,
     /// Grammar points to list and quiz (Phase 31); `None` for every level.
     pub grammar_level: Option<u8>,
     pub study_goal: StudyGoal,
@@ -148,8 +150,8 @@ pub struct Settings {
 }
 
 /// The settings that follow you to your other devices when signed in to
-/// sync (Phase 39). The theme, the voice, the reminder and the Study tab you
-/// were on stay with each device: voices differ between devices, and the
+/// sync (Phase 39). The theme, the voice, the reminder, the Study tab you
+/// were on and how the Vault is grouped stay with each device: voices differ between devices, and the
 /// others are about the device more than the learner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -267,7 +269,7 @@ mod tests {
         let s = Settings { theme: Theme::Dark, daily_limit: DailyLimit::Three, ..Default::default() };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","grammarLevel":null,"studyGoal":0,"hideFurigana":false,"roundLength":10,"sharedUpdatedAt":0}"#
+            r#"{"theme":"dark","dailyLimit":3,"voice":null,"speechRate":"learning","autoPlay":false,"reminder":{"enabled":false,"at":1140},"fillBlankTyped":false,"studyTab":"overview","vaultByKanji":false,"grammarLevel":null,"studyGoal":0,"hideFurigana":false,"roundLength":10,"sharedUpdatedAt":0}"#
         );
     }
 

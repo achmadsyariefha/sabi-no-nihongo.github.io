@@ -1,6 +1,53 @@
 //! Search and filters for the Word Vault.
 
+use crate::kanji::is_kanji;
 use crate::model::DailyEntry;
+
+/// What the words of a [`WordGroup`] have in common (Phase 49).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GroupKey {
+    /// They are written with this kanji.
+    Kanji(char),
+    /// Each has kanji, but none that another word here uses.
+    Unshared,
+    /// They are written without kanji.
+    NoKanji,
+}
+
+/// Words that belong together in the Vault's **Group by kanji**.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WordGroup {
+    pub key: GroupKey,
+    pub words: Vec<DailyEntry>,
+}
+
+/// `words` grouped by the kanji they share, the kanji in most words first
+/// (then the one met first). A word is in the group of each kanji it shares
+/// with another; the rest come last, so every word is somewhere. Words keep
+/// their order.
+pub fn by_kanji(words: &[DailyEntry]) -> Vec<WordGroup> {
+    let mut found: Vec<(char, Vec<usize>)> = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        for c in w.japanese.chars().filter(|&c| is_kanji(c)) {
+            match found.iter_mut().find(|(k, _)| *k == c) {
+                // 人 twice in 人人 is one word.
+                Some((_, at)) if at.last() == Some(&i) => {}
+                Some((_, at)) => at.push(i),
+                None => found.push((c, vec![i])),
+            }
+        }
+    }
+    found.retain(|(_, at)| at.len() > 1);
+    found.sort_by_key(|(_, at)| std::cmp::Reverse(at.len()));
+
+    let group = |key, at: Vec<usize>| WordGroup { key, words: at.into_iter().map(|i| words[i].clone()).collect() };
+    let left: Vec<usize> = (0..words.len()).filter(|i| !found.iter().any(|(_, at)| at.contains(i))).collect();
+    let (unshared, plain): (Vec<usize>, Vec<usize>) = left.into_iter().partition(|&i| words[i].japanese.chars().any(is_kanji));
+    let mut out: Vec<WordGroup> = found.into_iter().map(|(c, at)| group(GroupKey::Kanji(c), at)).collect();
+    out.extend((!unshared.is_empty()).then(|| group(GroupKey::Unshared, unshared)));
+    out.extend((!plain.is_empty()).then(|| group(GroupKey::NoKanji, plain)));
+    out
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VaultFilter {
@@ -133,6 +180,25 @@ mod tests {
         assert!(f.is_active());
         assert_eq!(ids(&f), vec!["猫"]);
         assert!(ids(&VaultFilter { level: Some(1), ..Default::default() }).is_empty());
+    }
+
+    #[test]
+    fn groups_words_by_shared_kanji() {
+        let words: Vec<DailyEntry> =
+            ["猫", "食べ物", "コーヒー", "日日", "食べる", "買い物", "朝食"].iter().map(|w| entry(w, "x", &[], false)).collect();
+        let groups = by_kanji(&words);
+        let got: Vec<(GroupKey, Vec<&str>)> =
+            groups.iter().map(|g| (g.key, g.words.iter().map(|w| w.japanese.as_str()).collect())).collect();
+        assert_eq!(
+            got,
+            [
+                (GroupKey::Kanji('食'), vec!["食べ物", "食べる", "朝食"]),
+                (GroupKey::Kanji('物'), vec!["食べ物", "買い物"]),
+                (GroupKey::Unshared, vec!["猫", "日日"]),
+                (GroupKey::NoKanji, vec!["コーヒー"]),
+            ]
+        );
+        assert!(by_kanji(&[]).is_empty());
     }
 
     #[test]
