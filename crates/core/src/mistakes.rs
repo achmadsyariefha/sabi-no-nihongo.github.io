@@ -1,12 +1,12 @@
 //! The mistakes notebook (Phase 43): what you got wrong lately in the
-//! grammar, word form, number, verb pair, particle and sentence building
-//! (Phase 47) quizzes (and in
-//! mixed practice, which uses the same answers). Something is in it while
+//! grammar, word form, number, verb pair, particle, sentence building
+//! (Phase 47), counter and similar kanji (Phase 53) quizzes (and in mixed
+//! practice, which uses the same answers). Something is in it while
 //! your last answer about it was wrong, within [`WINDOW_DAYS`]; get it
 //! right once and it leaves.
 //!
 //! Answers are kept by what they were about (a grammar point, a form, a
-//! number item, a pair, a particle), not by the exact question, so the
+//! number item, a pair, a particle, a counter, a kanji), not by the exact question, so the
 //! notebook lists those, and practising one asks a fresh question about it.
 //! Sentence building is kept by sentence, so practising one builds it again.
 
@@ -17,8 +17,10 @@ use crate::building::Line;
 use crate::grammar::Point;
 use crate::history::ReviewEvent;
 use crate::mixed::Kind;
+use crate::numbers::Counter;
 use crate::particles::Particle;
 use crate::srs::DAY_MS;
+use crate::{counting, similar_kanji};
 use crate::verb_pairs::Pair;
 
 /// How far back mistakes are listed.
@@ -34,6 +36,10 @@ pub enum Topic {
     Pair(&'static Pair),
     Particle(&'static Particle),
     Sentence(&'static Line),
+    /// Which counter a thing takes.
+    Counter(&'static Counter),
+    /// A kanji taken for one that looks like it.
+    Similar(char),
 }
 
 impl Topic {
@@ -46,8 +52,10 @@ impl Topic {
         if let Some(f) = e.form() {
             return Some(Topic::Form(f));
         }
-        // Picking a counter (Phase 51) isn't in mixed practice or here.
-        if let Some(k) = e.number().filter(|k| crate::counting::picked(k).is_none()) {
+        if let Some(k) = e.number() {
+            if let Some(c) = counting::picked(k) {
+                return Some(Topic::Counter(c));
+            }
             return crate::numbers::key_label(k).map(|_| Topic::Number(k.to_owned()));
         }
         if let Some(p) = e.verb_pair() {
@@ -55,6 +63,10 @@ impl Topic {
         }
         if let Some(p) = e.particle() {
             return Some(Topic::Particle(p));
+        }
+        // Other kanji answers have their own reviews.
+        if let Some(k) = similar_kanji::asked(e) {
+            return Some(Topic::Similar(k));
         }
         e.built().map(Topic::Sentence)
     }
@@ -67,6 +79,8 @@ impl Topic {
             Topic::Pair(_) => Kind::Pairs,
             Topic::Particle(_) => Kind::Particles,
             Topic::Sentence(_) => Kind::Sentences,
+            Topic::Counter(_) => Kind::Counters,
+            Topic::Similar(_) => Kind::SimilarKanji,
         }
     }
 
@@ -80,6 +94,8 @@ impl Topic {
             Topic::Pair(p) => format!("{}・{}", p.intransitive.written, p.transitive.written),
             Topic::Particle(p) => p.kana.to_owned(),
             Topic::Sentence(l) => l.japanese.clone(),
+            Topic::Counter(c) => format!("〜{}", c.written),
+            Topic::Similar(k) => k.to_string(),
         }
     }
 
@@ -92,6 +108,11 @@ impl Topic {
             Topic::Pair(p) => format!("{} / {}", p.intransitive.meaning, p.transitive.meaning),
             Topic::Particle(p) => p.uses.to_owned(),
             Topic::Sentence(l) => l.english.clone(),
+            Topic::Counter(c) => format!("For {}", c.about),
+            Topic::Similar(k) => {
+                let others: Vec<_> = similar_kanji::set_of(*k).unwrap_or_default().iter().map(|f| f.kanji).filter(|o| o != k).map(String::from).collect();
+                format!("Looks like {}", others.join("、"))
+            }
         }
     }
 }
@@ -166,6 +187,23 @@ mod tests {
         assert_eq!(got[3].topic.note(), line.english);
         assert_eq!(got[0].topic.kind(), Kind::Particles);
         assert_eq!(got[2].topic, Topic::Form(Form::Past));
+    }
+
+    #[test]
+    fn lists_counters_and_similar_kanji() {
+        let history = [
+            answer(1, "number:pick:hon".into(), false),
+            answer(2, "kanji:similar:待".into(), false),
+            answer(3, "kanji:待".into(), false),         // the kanji quiz: not here
+            answer(4, "kanji:similar:猫".into(), false), // in no set: left out
+            answer(5, "number:pick:nope".into(), false),
+        ];
+        let got = mistakes(&history, 6);
+        let rows: Vec<_> = got.iter().map(|m| (m.topic.kind(), m.topic.title(), m.topic.note())).collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0], (Kind::SimilarKanji, "待".into(), "Looks like 持、特、侍".into()));
+        assert_eq!((rows[1].0, rows[1].1.as_str()), (Kind::Counters, "〜本"));
+        assert!(rows[1].2.starts_with("For "), "{}", rows[1].2);
     }
 
     #[test]
