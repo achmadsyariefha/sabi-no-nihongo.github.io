@@ -26,6 +26,7 @@ pub mod mixed_practice;
 pub mod numbers_study;
 pub mod particles_study;
 pub mod sentences_study;
+pub mod similar_kanji;
 pub mod reminder_settings;
 pub mod navbar;
 pub mod quiz_card;

@@ -42,6 +42,7 @@ pub mod srs;
 pub mod stats;
 pub mod sync;
 pub mod settings;
+pub mod similar_kanji;
 pub mod streak;
 pub mod tags;
 pub mod vault;
