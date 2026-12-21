@@ -2,21 +2,22 @@ use std::collections::BTreeSet;
 
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use sabi_core::DailyEntry;
 use sabi_core::backup::{self, Extras};
 use sabi_core::{jlpt, lists};
 use sabi_core::model::sort_newest_first;
-use sabi_core::vault::{VaultFilter, tag_counts};
+use sabi_core::vault::{self, GroupKey, VaultFilter, WordGroup, tag_counts};
 
 use crate::components::empty_state::EmptyState;
 use crate::components::entry_card::EntryCard;
-use crate::components::furigana::{FuriganaToggle};
+use crate::components::furigana::{FuriganaToggle, Ruby};
 use crate::components::icon::{Icon, IconName};
 use crate::components::list_picker::ListNameInput;
 use crate::services::base::app_href;
-use crate::services::{clock, files};
+use crate::services::{clock, dictionary, files};
 use crate::state::use_app_state;
 
 const CHIP: &str = "shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
@@ -130,6 +131,8 @@ pub fn VaultPage() -> impl IntoView {
             found
         })
     });
+
+    let by_kanji = Memo::new(move |_| state.settings.with(|s| s.vault_by_kanji));
 
     // navigate() adds the router base itself, so pass the bare path.
     let on_edit = Callback::new(move |id: String| {
@@ -403,6 +406,15 @@ pub fn VaultPage() -> impl IntoView {
                         <Icon name=IconName::CircleCheck class="w-3.5 h-3.5" />
                         {move || if picking.get() { "Done selecting" } else { "Select words" }}
                     </button>
+                    <button
+                        type="button"
+                        class=move || if by_kanji.get() { format!("{BAR_BTN} ring-2 ring-sakura-300 dark:ring-sakura-800") } else { BAR_BTN.to_owned() }
+                        aria-pressed=move || by_kanji.get().to_string()
+                        on:click=move |_| state.set_vault_by_kanji(!by_kanji.get_untracked())
+                    >
+                        <Icon name=IconName::Layers class="w-3.5 h-3.5" />
+                        "Group by kanji"
+                    </button>
                     <Show when=move || picking.get()>
                         <button
                             type="button"
@@ -476,54 +488,179 @@ pub fn VaultPage() -> impl IntoView {
                         }
                     }
                 >
-                    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        <For each=move || results.get() key=|e| (e.id.clone(), e.updated_at) let:entry>
-                            {
-                                let id = StoredValue::new(entry.id.clone());
-                                let label = format!("Select {}", entry.japanese);
-                                let on = Memo::new(move |_| picked.with(|p| p.as_ref().is_some_and(|p| id.with_value(|id| p.contains(id)))));
-                                view! {
-                                    <div class="relative grid">
-                                        <EntryCard entry compact=true on_edit />
-                                        // While selecting, the whole card is one checkbox.
-                                        <Show when=move || picking.get()>
-                                            <button
-                                                type="button"
-                                                role="checkbox"
-                                                aria-label=label.clone()
-                                                aria-checked=move || on.get().to_string()
-                                                class=move || {
-                                                    format!(
-                                                        "absolute inset-0 rounded-2xl border-2 flex items-start justify-end p-3 transition-colors {}",
-                                                        if on.get() {
-                                                            "border-indigoPaper-500 bg-indigoPaper-500/10 text-indigoPaper-600 dark:text-indigoPaper-300"
-                                                        } else {
-                                                            "border-dashed border-zinc-300 dark:border-dim-600 text-zinc-300 dark:text-dim-600"
-                                                        },
-                                                    )
-                                                }
-                                                on:click=move |_| {
-                                                    pick_note.set(String::new());
-                                                    picked.update(|p| {
-                                                        if let Some(p) = p {
-                                                            let id = id.get_value();
-                                                            if !p.remove(&id) {
-                                                                p.insert(id);
-                                                            }
-                                                        }
-                                                    })
-                                                }
-                                            >
-                                                <Icon name=IconName::CircleCheck class="w-6 h-6" />
-                                            </button>
-                                        </Show>
-                                    </div>
-                                }
-                            }
-                        </For>
-                    </div>
+                    {move || {
+                        if by_kanji.get() {
+                            view! { <KanjiGroups shown=results picked pick_note on_edit /> }.into_any()
+                        } else {
+                            view! { <WordGrid words=results picked pick_note on_edit /> }.into_any()
+                        }
+                    }}
                 </Show>
             </div>
         </Show>
     }
+}
+
+/// The words as cards. While selecting (`picked` is some), the whole card is
+/// one checkbox. The views are type-erased here and in [`KanjiGroups`]:
+/// nested in the page as they are, they take the compiler many minutes.
+#[component]
+fn WordGrid(
+    #[prop(into)] words: Signal<Vec<DailyEntry>>,
+    picked: RwSignal<Option<BTreeSet<String>>>,
+    pick_note: RwSignal<String>,
+    on_edit: Callback<String>,
+) -> impl IntoView {
+    let picking = Memo::new(move |_| picked.with(Option::is_some));
+    view! {
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <For each=move || words.get() key=|e| (e.id.clone(), e.updated_at) let:entry>
+                {
+                    let id = StoredValue::new(entry.id.clone());
+                    let label = format!("Select {}", entry.japanese);
+                    let on = Memo::new(move |_| picked.with(|p| p.as_ref().is_some_and(|p| id.with_value(|id| p.contains(id)))));
+                    view! {
+                        <div class="relative grid">
+                            <EntryCard entry compact=true on_edit />
+                            <Show when=move || picking.get()>
+                                <button
+                                    type="button"
+                                    role="checkbox"
+                                    aria-label=label.clone()
+                                    aria-checked=move || on.get().to_string()
+                                    class=move || {
+                                        format!(
+                                            "absolute inset-0 rounded-2xl border-2 flex items-start justify-end p-3 transition-colors {}",
+                                            if on.get() {
+                                                "border-indigoPaper-500 bg-indigoPaper-500/10 text-indigoPaper-600 dark:text-indigoPaper-300"
+                                            } else {
+                                                "border-dashed border-zinc-300 dark:border-dim-600 text-zinc-300 dark:text-dim-600"
+                                            },
+                                        )
+                                    }
+                                    on:click=move |_| {
+                                        pick_note.set(String::new());
+                                        picked.update(|p| {
+                                            if let Some(p) = p {
+                                                let id = id.get_value();
+                                                if !p.remove(&id) {
+                                                    p.insert(id);
+                                                }
+                                            }
+                                        })
+                                    }
+                                >
+                                    <Icon name=IconName::CircleCheck class="w-6 h-6" />
+                                </button>
+                            </Show>
+                        </div>
+                    }
+                        .into_any()
+                }
+            </For>
+        </div>
+    }
+        .into_any()
+}
+
+/// The words grouped by the kanji they share (Phase 49). Each group shows
+/// its words in a line; tap it for their cards.
+#[component]
+fn KanjiGroups(
+    shown: Memo<Vec<DailyEntry>>,
+    picked: RwSignal<Option<BTreeSet<String>>>,
+    pick_note: RwSignal<String>,
+    on_edit: Callback<String>,
+) -> impl IntoView {
+    let groups = Memo::new(move |_| shown.with(|w| vault::by_kanji(w)));
+    let open = RwSignal::new(BTreeSet::<GroupKey>::new());
+    // Meanings come with the dictionary; the groups don't wait for them.
+    let have_kanji = RwSignal::new(dictionary::kanji().is_some());
+    if !have_kanji.get_untracked() {
+        spawn_local(async move {
+            if dictionary::load().await.is_ok() {
+                // The page may be gone by now.
+                let _ = have_kanji.try_set(dictionary::kanji().is_some());
+            }
+        });
+    }
+    view! {
+        <div class="space-y-3">
+            <p class="text-xs text-zinc-500 dark:text-dim-400">
+                "Words that share a kanji are together, so a word can be in more than one group. Tap a group to open its words."
+            </p>
+            <For each=move || groups.get() key=|g| (g.key, g.words.iter().map(|w| (w.id.clone(), w.updated_at)).collect::<Vec<_>>()) let:group>
+                {
+                    let WordGroup { key, words: list } = group;
+                    let is_open = Memo::new(move |_| open.with(|o| o.contains(&key)));
+                    let count = words(list.len());
+                    let line = list
+                        .iter()
+                        .map(|w| view! { <span class="font-jp" lang="ja"><Ruby text=w.japanese.clone() reading=w.reading.clone() /></span> })
+                        .collect_view();
+                    let title = move || match key {
+                        GroupKey::Kanji(c) => {
+                            if have_kanji.get() {
+                                dictionary::kanji().and_then(|l| l.get(c).map(|k| k.short_meaning())).unwrap_or_default()
+                            } else {
+                                String::new()
+                            }
+                        }
+                        GroupKey::Unshared => "No shared kanji".to_owned(),
+                        GroupKey::NoKanji => "Without kanji".to_owned(),
+                    };
+                    let mark = match key {
+                        GroupKey::Kanji(c) => c.to_string(),
+                        GroupKey::Unshared => "他".to_owned(),
+                        GroupKey::NoKanji => "あ".to_owned(),
+                    };
+                    let list = StoredValue::new(list);
+                    view! {
+                        <section class="rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900">
+                            <button
+                                type="button"
+                                class="w-full flex items-start gap-4 p-4 text-left"
+                                aria-expanded=move || is_open.get().to_string()
+                                on:click=move |_| {
+                                    open.update(|o| {
+                                        if !o.remove(&key) {
+                                            o.insert(key);
+                                        }
+                                    })
+                                }
+                            >
+                                <span
+                                    class=format!(
+                                        "shrink-0 w-12 text-center font-jp text-4xl leading-tight {}",
+                                        if matches!(key, GroupKey::Kanji(_)) { "text-zinc-900 dark:text-white" } else { "text-zinc-300 dark:text-dim-600" },
+                                    )
+                                    aria-hidden=(!matches!(key, GroupKey::Kanji(_))).to_string()
+                                    lang="ja"
+                                >
+                                    {mark}
+                                </span>
+                                <span class="min-w-0 flex-1 space-y-1">
+                                    <span class="flex items-baseline justify-between gap-2">
+                                        <span class="text-sm font-semibold text-zinc-900 dark:text-white">{title}</span>
+                                        <span class="shrink-0 text-xs text-zinc-500 dark:text-dim-400">{count}</span>
+                                    </span>
+                                    <span class="flex flex-wrap items-end gap-x-3 gap-y-1 text-base text-zinc-700 dark:text-dim-200">{line}</span>
+                                </span>
+                                <span class=move || format!("shrink-0 mt-1 text-zinc-400 transition-transform {}", if is_open.get() { "rotate-90" } else { "" })>
+                                    <Icon name=IconName::ChevronRight class="w-4 h-4" />
+                                </span>
+                            </button>
+                            <Show when=move || is_open.get()>
+                                <div class="px-4 pb-4">
+                                    <WordGrid words=Signal::derive(move || list.get_value()) picked pick_note on_edit />
+                                </div>
+                            </Show>
+                        </section>
+                    }
+                        .into_any()
+                }
+            </For>
+        </div>
+    }
+        .into_any()
 }

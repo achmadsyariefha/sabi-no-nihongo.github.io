@@ -74,6 +74,8 @@ To manage a list, choose it in the Vault: **Rename** changes its name on every w
 
 The word form, grammar, listening, number, verb pair and particle quizzes, and mixed practice, run in **rounds** of 10 or 20 questions, or with no end; choose at the top of the quiz. A round ends with your score, what you missed, and a button to practise just those.
 
+**Group by kanji** in the Vault puts words that share a kanji together, such as 食べる, 食べ物 and 朝食 under 食, the kanji in most of your words first. A word with two shared kanji is under both; words that share none, and words without kanji, come last. Tap a group for its words' cards. Search, filters and **Select words** work as usual, and the Vault stays grouped on that device until you turn it off.
+
 **Furigana** puts readings in small kana above the kanji in your words and their examples, grammar sentences and the daily proverb. The **Furigana** button on Today, the Vault, Review and Study → Grammar turns it off, which shows readings beside the text instead; with sync, the choice follows you to your other devices. It is made from the readings you saved: an example sentence without its own reading gets furigana only on the word it was saved for. Where the app can't tell which kana belong to which kanji, it shows the reading beside the text. **Type reading** questions never show it.
 
 **Study today** (on Today, and on the Study tab's Overview) counts your answers for the day, in reviews and in every quiz, right or wrong. Pick a goal of 10 to 100 a day and it fills a bar, with confetti when you get there. There is no goal until you set one. The goal follows you to your other devices when you sign in to sync, and answers from them count too.

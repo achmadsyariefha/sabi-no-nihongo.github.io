@@ -231,6 +231,10 @@ impl AppState {
         self.change_settings(|s| s.fill_blank_typed = on);
     }
 
+    pub fn set_vault_by_kanji(self, on: bool) {
+        self.change_settings(|s| s.vault_by_kanji = on);
+    }
+
     pub fn set_study_tab(self, tab: StudyTab) {
         self.change_settings(|s| s.study_tab = tab);
     }

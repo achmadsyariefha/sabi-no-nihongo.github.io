@@ -392,6 +392,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **46 — Weekly summary** | **This week** on the Review page: the last 7 days next to the 7 before, by quiz, and what was missed most (see §52) |
 | **47 — Sentences in mixed practice** | Sentence building joins mixed practice and the mistakes notebook (see §48, §50, §51) |
 | **48 — Build what you hear** | A third listening exercise: hear a sentence and tap its pieces into order, the English shown only after (see §53) |
+| **49 — Group by kanji** | The Vault can group words by the kanji they share (see §54) |
 
 ---
 
@@ -873,6 +874,15 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | View | The same `BuildView` as Study → Sentences and mixed practice, with `heard` to hide the English |
 | Answers | Listening answers, `listen:build:<line id>` (`core::listening::line_key`), so they count in the Listening figures and the weekly summary, not in sentence building's. Weighted with `core::score` like the rest: missed or not heard yet first, the last 30 kept from coming back soon (`listening::next_line`). Not in the mistakes notebook, which leaves listening out (§50) |
 
-## 54. Open questions
+## 54. Group by kanji (Phase 49)
+
+| Concern | Choice |
+|---|---|
+| What | **Group by kanji** in the Vault: a group for each kanji in two or more of the words shown, with its meaning and the words in a line; tap it for their cards. Study → Kanji (§24) shows one kanji's words at a time; this shows them all side by side |
+| Groups | `core::vault::by_kanji`: most words first; a word is in the group of every kanji it shares. Then *No shared kanji* and *Without kanji*, so every word is somewhere. Groups are made from the filtered words, so search, tags, levels, lists and selecting work as in the plain view |
+| Kanji list | Grouping needs only the words. Meanings come from the dictionary's kanji list when it has loaded |
+| Setting | `vault_by_kanji`, kept with the device and not synced |
+
+## 55. Open questions
 
 None blocking. Decisions are recorded in §1.1.
