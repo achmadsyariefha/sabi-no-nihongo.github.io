@@ -29,6 +29,7 @@ pub mod mistakes;
 pub mod mixed;
 pub mod model;
 pub mod numbers;
+pub mod pair_scenes;
 pub mod particles;
 pub mod proverbs;
 pub mod quiz;
