@@ -3,6 +3,7 @@ pub mod audio_settings;
 pub mod backup_modal;
 pub mod calendar_grid;
 pub mod confetti;
+pub mod counter_quiz;
 pub mod dict_lookup;
 pub mod empty_state;
 pub mod entry_card;

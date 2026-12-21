@@ -1,9 +1,11 @@
 //! Numbers and counters on the Study page (Phase 35): a table of readings for
-//! each, and a quiz that shows 三本 or 3,600 and asks how it's read.
+//! each, and a quiz that shows 三本 or 3,600 and asks how it's read. Picking
+//! the right counter (Phase 51) is in `counter_quiz`.
 
 use leptos::prelude::*;
 use sabi_core::numbers::{self, Item, Scores};
 
+use crate::components::counter_quiz::CounterQuiz;
 use crate::components::icon::{Icon, IconName};
 use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds, focus_soon};
 use crate::services::random::random_below;
@@ -12,44 +14,61 @@ use crate::state::use_app_state;
 
 const INPUT: &str = "border border-zinc-200 dark:border-dim-700 bg-white dark:bg-dim-900 text-sm focus:outline-none focus:ring-2 focus:ring-sakura-300 dark:focus:ring-sakura-800";
 
+/// The quizzes on this page.
+#[derive(Clone, Copy, PartialEq)]
+enum Quiz {
+    Read,
+    Counter,
+}
+
 #[component]
 pub fn NumbersStudy() -> impl IntoView {
     let state = use_app_state();
     let scores = Memo::new(move |_| state.history.with(|h| numbers::scores(h)));
-    let quizzing = RwSignal::new(false);
+    let quizzing = RwSignal::new(None::<Quiz>);
+    let quiz_button = move |quiz: Quiz, label: &'static str| {
+        let on = move || quizzing.get() == Some(quiz);
+        view! {
+            <button
+                type="button"
+                class=move || {
+                    format!(
+                        "shrink-0 px-4 py-2 rounded-full text-xs font-bold {}",
+                        if on() {
+                            "bg-zinc-200 dark:bg-dim-800 text-zinc-700 dark:text-dim-200"
+                        } else {
+                            "bg-sakura-500 hover:bg-sakura-600 text-white"
+                        },
+                    )
+                }
+                on:click=move |_| quizzing.update(|q| *q = if *q == Some(quiz) { None } else { Some(quiz) })
+            >
+                {move || if on() { "Stop quiz" } else { label }}
+            </button>
+        }
+    };
     let open = RwSignal::new(None::<&'static str>);
 
     view! {
         <div class="space-y-5">
-            <div class="flex items-center justify-between gap-3">
+            <div class="space-y-3">
                 <p class="text-sm text-zinc-600 dark:text-dim-300">
                     "How to say numbers, dates, times and counts of things. Tap one to see its readings."
                 </p>
-                <button
-                    type="button"
-                    class=move || {
-                        format!(
-                            "shrink-0 px-4 py-2 rounded-full text-xs font-bold {}",
-                            if quizzing.get() {
-                                "bg-zinc-200 dark:bg-dim-800 text-zinc-700 dark:text-dim-200"
-                            } else {
-                                "bg-sakura-500 hover:bg-sakura-600 text-white"
-                            },
-                        )
-                    }
-                    on:click=move |_| quizzing.update(|q| *q = !*q)
-                >
-                    {move || if quizzing.get() { "Stop quiz" } else { "Quiz me" }}
-                </button>
+                <div class="flex flex-wrap gap-2">
+                    {quiz_button(Quiz::Read, "Quiz me")} {quiz_button(Quiz::Counter, "Pick the counter")}
+                </div>
             </div>
-            <Show when=move || quizzing.get()>
-                <NumbersQuiz scores />
-            </Show>
+            {move || match quizzing.get() {
+                Some(Quiz::Read) => view! { <NumbersQuiz scores /> }.into_any(),
+                Some(Quiz::Counter) => view! { <CounterQuiz /> }.into_any(),
+                None => ().into_any(),
+            }}
             <ul class="space-y-3">
                 {numbers::set_ids().map(|id| view! { <SetRow id scores open /> }).collect_view()}
             </ul>
             <p class="text-[11px] text-zinc-400 dark:text-dim-500">
-                "The figure beside each is how many of your last 5 answers were right. The quiz asks more often for what you miss or haven't tried."
+                "The figure beside each is how many of your last 5 answers were right in Quiz me. Both quizzes ask more often for what you miss or haven't tried."
             </p>
         </div>
     }

@@ -8,6 +8,7 @@ pub mod backup;
 pub mod building;
 pub mod calendar;
 pub mod conjugate;
+pub mod counting;
 pub mod date;
 pub mod deinflect;
 pub mod dict;
