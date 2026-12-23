@@ -38,6 +38,7 @@ pub mod rounds;
 pub mod stat_cards;
 pub mod study_goal;
 pub mod study_overview;
+pub mod study_tabs;
 pub mod sync_panel;
 pub mod tag_picker;
 pub mod verb_pairs_study;

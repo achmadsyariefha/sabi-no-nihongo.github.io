@@ -16,6 +16,8 @@ use crate::state::use_app_state;
 
 const CARD: &str = "block w-full h-full text-left rounded-2xl border border-zinc-200/80 dark:border-dim-800 bg-white dark:bg-dim-900 p-4 hover:border-sakura-300 dark:hover:border-sakura-800 transition-colors";
 
+const HEADING: &str = "text-sm font-bold text-zinc-700 dark:text-dim-200";
+
 #[derive(Clone, Copy, PartialEq)]
 enum Load {
     Loading,
@@ -221,51 +223,67 @@ pub fn StudyOverview() -> impl IntoView {
         <div class="space-y-3">
             <StudyGoalCard />
             <MistakesNotebook />
-            <ul class="grid sm:grid-cols-2 gap-3">
-                <li>
-                    <A href=app_href("/review") attr:class=CARD>
-                        <CardText title="Word reviews" summary=words />
-                    </A>
-                </li>
-                {card(StudyTab::Kanji, "Kanji", kanji)}
-                {card(StudyTab::Grammar, "Grammar", grammar)}
-                {card(StudyTab::Forms, "Word forms", forms)}
-                {card(StudyTab::Listening, "Listening", heard)}
-                {card(StudyTab::Numbers, "Numbers", counts)}
-                {card(StudyTab::Pairs, "Verb pairs", pairs)}
-                {card(StudyTab::Particles, "Particles", particles)}
-                {card(StudyTab::Sentences, "Sentence building", sentences)}
-                {card(StudyTab::Giving, "Giving and receiving", gifts)}
-                {card(StudyTab::Keigo, "Keigo", polite)}
-            </ul>
-            <button type="button" class=CARD on:click=move |_| go(StudyTab::Words)>
-                <CardTitle title="JLPT words" />
-                <span class="mt-2 block space-y-2">
-                    {move || {
-                        levels
-                            .get()
-                            .into_iter()
-                            .map(|(l, total, got)| {
-                                view! {
-                                    <span class="flex items-center gap-3 text-xs">
-                                        <span class="w-6 font-bold text-zinc-700 dark:text-dim-200">{jlpt::label(l)}</span>
-                                        <span class="flex-1 h-1.5 rounded-full bg-zinc-100 dark:bg-dim-800 overflow-hidden" aria-hidden="true">
-                                            <span
-                                                class="block h-full rounded-full bg-matcha-500"
-                                                style:width=format!("{:.1}%", got as f64 * 100.0 / total.max(1) as f64)
-                                            ></span>
-                                        </span>
-                                        <span class="w-24 text-right text-zinc-500 dark:text-dim-400">{format!("{got} of {total}")}</span>
-                                    </span>
-                                }
-                            })
-                            .collect_view()
-                    }}
-                </span>
-                <Show when=move || levels.with(Vec::is_empty)>
-                    <span class="block text-xs text-zinc-500 dark:text-dim-400">"The JLPT lists haven't loaded."</span>
-                </Show>
-            </button>
+            // The same groups as the tabs.
+            <section class="pt-2 space-y-2">
+                <h2 class=HEADING>"Words"</h2>
+                <ul class="grid sm:grid-cols-2 gap-3">
+                    <li>
+                        <A href=app_href("/review") attr:class=CARD>
+                            <CardText title="Word reviews" summary=words />
+                        </A>
+                    </li>
+                    {card(StudyTab::Kanji, "Kanji", kanji)}
+                    {card(StudyTab::Pairs, "Verb pairs", pairs)}
+                    {card(StudyTab::Numbers, "Numbers", counts)}
+                    <li class="sm:col-span-2">
+                    <button type="button" class=CARD on:click=move |_| go(StudyTab::Words)>
+                        <CardTitle title="JLPT words" />
+                        <span class="mt-2 block space-y-2">
+                            {move || {
+                                levels
+                                    .get()
+                                    .into_iter()
+                                    .map(|(l, total, got)| {
+                                        view! {
+                                            <span class="flex items-center gap-3 text-xs">
+                                                <span class="w-6 font-bold text-zinc-700 dark:text-dim-200">{jlpt::label(l)}</span>
+                                                <span class="flex-1 h-1.5 rounded-full bg-zinc-100 dark:bg-dim-800 overflow-hidden" aria-hidden="true">
+                                                    <span
+                                                        class="block h-full rounded-full bg-matcha-500"
+                                                        style:width=format!("{:.1}%", got as f64 * 100.0 / total.max(1) as f64)
+                                                    ></span>
+                                                </span>
+                                                <span class="w-24 text-right text-zinc-500 dark:text-dim-400">{format!("{got} of {total}")}</span>
+                                            </span>
+                                        }
+                                    })
+                                    .collect_view()
+                            }}
+                        </span>
+                        <Show when=move || levels.with(Vec::is_empty)>
+                            <span class="block text-xs text-zinc-500 dark:text-dim-400">"The JLPT lists haven't loaded."</span>
+                        </Show>
+                    </button>
+                    </li>
+                </ul>
+            </section>
+            <section class="pt-2 space-y-2">
+                <h2 class=HEADING>"Grammar"</h2>
+                <ul class="grid sm:grid-cols-2 gap-3">
+                    {card(StudyTab::Grammar, "Grammar notes", grammar)}
+                    {card(StudyTab::Forms, "Word forms", forms)}
+                    {card(StudyTab::Particles, "Particles", particles)}
+                    {card(StudyTab::Giving, "Giving and receiving", gifts)}
+                    {card(StudyTab::Keigo, "Keigo", polite)}
+                    {card(StudyTab::Sentences, "Sentence building", sentences)}
+                </ul>
+            </section>
+            <section class="pt-2 space-y-2">
+                <h2 class=HEADING>"Listening"</h2>
+                <ul class="grid sm:grid-cols-2 gap-3">
+                    {card(StudyTab::Listening, "Words and sentences", heard)}
+                </ul>
+            </section>
         </div>
     }
 }
