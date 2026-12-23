@@ -7,10 +7,11 @@ use leptos::task::spawn_local;
 use sabi_core::conjugate::{self, Form, YourWord};
 use sabi_core::mixed::{self, Choice, Kind};
 use sabi_core::numbers::{self, Item};
-use sabi_core::{building, counting, giving, grammar, grammar_quiz, keigo, particles, similar_kanji, verb_pairs};
+use sabi_core::{building, counting, giving, grammar, grammar_quiz, keigo, pair_scenes, particles, similar_kanji, verb_pairs};
 
 use crate::components::furigana::{RubySentence, sentence_reading_beside};
 use crate::components::icon::{Icon, IconName};
+use crate::components::pair_scenes::{SceneView, missed as pair_scenes_missed};
 use crate::components::rounds::{Missed, RoundResults, RoundStatus, Rounds, focus_soon};
 use crate::components::sentences_study::BuildView;
 use crate::services::random::random_below;
@@ -31,6 +32,8 @@ pub(crate) enum Ask {
     Number(Item),
     /// A pair's id, and whether it was the transitive verb's example.
     Pair(&'static str, bool),
+    /// The same, for a situation to put into words (Phase 57).
+    Scene(&'static str, bool),
     /// A sentence's id.
     Particle(&'static str),
     /// A sentence to build, by its id (Phase 47).
@@ -43,12 +46,34 @@ pub(crate) enum Ask {
 }
 
 impl Ask {
+    /// About a verb pair, by its id: a gap to fill or a situation, in turn
+    /// by chance. They share the pair's score.
+    pub(crate) fn pair(id: &'static str, transitive: bool) -> Ask {
+        if random_below(2) == 0 { Ask::Pair(id, transitive) } else { Ask::Scene(id, transitive) }
+    }
+
+    /// What the question asks for, shown above it.
+    fn label(&self) -> &'static str {
+        match self {
+            Ask::Scene(..) => "Verb pair: what do you say?",
+            _ => self.kind().label(),
+        }
+    }
+
+    /// The situation of a verb pair, its phrases in a new order.
+    fn scene(&self) -> Option<pair_scenes::Question> {
+        match *self {
+            Ask::Scene(id, transitive) => pair_scenes::ask(verb_pairs::pair_by_id(id)?, transitive, random_below),
+            _ => None,
+        }
+    }
+
     fn kind(&self) -> Kind {
         match self {
             Ask::Grammar(..) => Kind::Grammar,
             Ask::Form(..) => Kind::Forms,
             Ask::Number(_) => Kind::Numbers,
-            Ask::Pair(..) => Kind::Pairs,
+            Ask::Pair(..) | Ask::Scene(..) => Kind::Pairs,
             Ask::Particle(_) => Kind::Particles,
             Ask::Sentence(_) => Kind::Sentences,
             Ask::Counter(_) => Kind::Counters,
@@ -68,7 +93,7 @@ impl Ask {
             Ask::Grammar(id, example) => grammar_quiz::again(grammar::point(id)?, example, random_below).and_then(Choice::grammar),
             Ask::Pair(id, transitive) => verb_pairs::ask(verb_pairs::pair_by_id(id)?, transitive, random_below).map(Choice::pair),
             Ask::Particle(id) => particles::ask(particles::sentence_by_id(id)?, random_below).map(Choice::particle),
-            Ask::Form(..) | Ask::Number(_) | Ask::Sentence(_) => None,
+            Ask::Form(..) | Ask::Number(_) | Ask::Sentence(_) | Ask::Scene(..) => None,
         }
     }
 
@@ -224,6 +249,7 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
     let recent_keigo = StoredValue::new(Vec::<&'static str>::new());
     let recent_giving = StoredValue::new(Vec::<&'static str>::new());
     let built = RwSignal::new(None::<building::Question>);
+    let scene = RwSignal::new(None::<pair_scenes::Question>);
     let last_place = StoredValue::new(None::<usize>);
 
     let pick_new = move || -> Option<Ask> {
@@ -253,7 +279,7 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
                 Some(Ask::Form(ws[place].clone(), form))
             }),
             Kind::Numbers => number_scores.with_untracked(|s| numbers::question(None, s, None, random_below)).map(Ask::Number),
-            Kind::Pairs => pair_scores.with_untracked(|s| verb_pairs::question(s, None, random_below)).map(|q| Ask::Pair(q.pair.id, q.transitive)),
+            Kind::Pairs => pair_scores.with_untracked(|s| verb_pairs::question(s, None, random_below)).map(|q| Ask::pair(q.pair.id, q.transitive)),
             Kind::Particles => {
                 let q = recent.with_value(|r| particle_scores.with_untracked(|s| particles::question(s, r, random_below)))?;
                 recent.update_value(|r| {
@@ -323,6 +349,7 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
         let ask = rounds.planned().or_else(pick_new);
         choice.set(ask.as_ref().and_then(Ask::choice));
         built.set(ask.as_ref().and_then(Ask::build));
+        scene.set(ask.as_ref().and_then(Ask::scene));
         picked.set(None);
         typed.set(String::new());
         result.set(None);
@@ -351,6 +378,11 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
         match ask {
             Ask::Form(w, form) => state.record_word_form_answer(&w.id, *form, right),
             Ask::Number(item) => state.record_number_answer(*item, right),
+            Ask::Scene(id, _) => {
+                if let Some(pair) = verb_pairs::pair_by_id(id) {
+                    state.record_pair_answer(pair, right);
+                }
+            }
             Ask::Sentence(id) => {
                 if let Some(line) = building::line_by_id(id) {
                     state.record_build_answer(line, right);
@@ -367,7 +399,8 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
         if picked.get_untracked().is_some() {
             return;
         }
-        let (Some(ask), Some(answer)) = (asked.get_untracked(), choice.with_untracked(|c| c.as_ref().map(|c| c.answer))) else { return };
+        let answer = choice.with_untracked(|c| c.as_ref().map(|c| c.answer)).or_else(|| scene.with_untracked(|s| s.as_ref().map(|s| s.answer)));
+        let (Some(ask), Some(answer)) = (asked.get_untracked(), answer) else { return };
         picked.set(Some(i));
         record(&ask, i == answer);
     });
@@ -406,11 +439,15 @@ pub(crate) fn MixedQuiz(plan: Option<Callback<(), Vec<Ask>>>) -> impl IntoView {
                 let Some(ask) = asked.get() else {
                     return view! { <p class="text-sm text-zinc-500 dark:text-dim-400">"Nothing to ask yet."</p> }.into_any();
                 };
-                let label = ask.kind().label();
+                let label = ask.label();
                 let body = match (choice.get(), typed_of(&ask)) {
                     _ if built.with(Option::is_some) => {
                         let question = built.get().expect("checked");
                         view! { <BuildView question on_check=on_built next=next_cb next_label /> }.into_any()
+                    }
+                    _ if scene.with(Option::is_some) => {
+                        let question = scene.get().expect("checked");
+                        view! { <SceneView question picked pick next=next_cb next_label /> }.into_any()
                     }
                     (Some(c), _) => view! { <ChoiceView choice=c picked pick next=next_cb next_label /> }.into_any(),
                     (None, Some(t)) => {
@@ -646,6 +683,7 @@ fn missed(ask: &Ask) -> Missed {
                 answer_reading: String::new(),
             }
         }
+        Ask::Scene(id, transitive) => pair_scenes_missed(&(*id, *transitive)),
         Ask::Pair(..) | Ask::Particle(_) | Ask::Counter(_) | Ask::Similar(_) | Ask::Keigo(_) | Ask::Giving(_) => {
             let Some(c) = ask.choice() else { return Missed::default() };
             let (answer, answer_reading) = c.options[c.answer].clone();
