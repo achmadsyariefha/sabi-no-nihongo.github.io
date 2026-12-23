@@ -400,6 +400,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **54 — Verb pairs in context** | A quiz on which verb of a pair, with its particle, says what you mean (see §58) |
 | **55 — Keigo** | A Study tab with respectful and humble verbs, and a quiz on which fits (see §59) |
 | **56 — Giving and receiving** | A Study tab for あげる, くれる and もらう, with a quiz (see §60) |
+| **57 — Situations in mixed practice** | Verb pair situations in mixed practice and the mistakes notebook (see §58) |
 
 ---
 
@@ -927,7 +928,8 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | What | A second quiz on Study → Verb pairs, **In context**: a situation in English, and the same noun with each verb of the pair (ドアが開きました / ドアを開けました). The first quiz (§45) gives the particle away; here what you mean decides |
 | Data | `core::pair_scenes::SCENES`, written for this app: for each of the 39 pairs one noun both verbs can take, with a situation for each verb. The Japanese is built with `core::conjugate`: 〜ました, or 〜ています for how things are |
 | Only two choices | A wrong particle with the right verb isn't offered: it is often good Japanese for something else (ドアを開きました with ひらく, or パンが焼けました as "could bake") |
-| Answers | `pair:<id>`, the same as §45, so both quizzes share a pair's score, the mistakes notebook and the weekly summary, and older versions understand them. Mixed practice and the notebook still ask with the §45 sentences |
+| Answers | `pair:<id>`, the same as §45, so both quizzes share a pair's score, the mistakes notebook and the weekly summary, and older versions understand them |
+| Mixed practice and the notebook | Since Phase 57 a verb pair question there is a §45 sentence or a situation, by chance (`Ask::pair`). It stays one kind (`Kind::Pairs`), so verb pairs come up as often as before. An answer is kept by pair, not by quiz, so a pair missed in one may come back as the other. Both places and the Study quiz show a situation with the same `SceneView` |
 
 ## 59. Keigo (Phase 55)
 

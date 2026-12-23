@@ -44,7 +44,7 @@ pub fn MistakesNotebook() -> impl IntoView {
                         (!with.is_empty()).then(|| Ask::Form(with[random_below(with.len())].clone(), *f))
                     }
                     Topic::Number(k) => numbers::about(k, &number_scores, random_below).map(Ask::Number),
-                    Topic::Pair(p) => Some(Ask::Pair(p.id, random_below(2) == 1)),
+                    Topic::Pair(p) => Some(Ask::pair(p.id, random_below(2) == 1)),
                     Topic::Particle(p) => {
                         let ss: Vec<_> = p.sentences().collect();
                         (!ss.is_empty()).then(|| Ask::Particle(ss[random_below(ss.len())].id))
