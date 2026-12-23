@@ -401,6 +401,7 @@ Size target: < 400 KB gzipped WASM (`opt-level = "z"`, `lto = true`, `codegen-un
 | **55 — Keigo** | A Study tab with respectful and humble verbs, and a quiz on which fits (see §59) |
 | **56 — Giving and receiving** | A Study tab for あげる, くれる and もらう, with a quiz (see §60) |
 | **57 — Situations in mixed practice** | Verb pair situations in mixed practice and the mistakes notebook (see §58) |
+| **58 — Study groups** | The Study tabs in four groups (see §61) |
 
 ---
 
@@ -953,6 +954,16 @@ The JSON backup used to be the list of words, so restoring it on a new device lo
 | Answers | History events with the id `giving:<verb id>`, as in §47. Older versions count them in their word accuracy, as with §39 |
 | Where | A Giving tab, a card on the Overview, a tile in Your progress, the weekly summary, mixed practice (§48) and the mistakes notebook (§50) |
 
-## 61. Open questions
+## 61. Study groups (Phase 58)
+
+| Concern | Choice |
+|---|---|
+| Why | Twelve tabs filled three rows on a phone, in the order they were added |
+| Groups | Overview, Words (JLPT, Kanji, Verb pairs, Numbers), Grammar (Notes, Forms, Particles, Giving, Keigo, Sentences) and Listening, in one row; the parts of the group you are in are in a second row (`components::study_tabs`). Overview and Listening have one part, so no second row. Sentence building is with Grammar, whose sentences it uses |
+| Opening a group | On its first part, so the way to a part is always the same. Tapping the group you are in keeps your place |
+| Saved tab | `Settings::study_tab` still holds the part (§37), and the group follows from it, so nothing saved changes |
+| Overview | The same cards under the same headings. Word reviews are with Words though they open Review |
+
+## 62. Open questions
 
 None blocking. Decisions are recorded in §1.1.

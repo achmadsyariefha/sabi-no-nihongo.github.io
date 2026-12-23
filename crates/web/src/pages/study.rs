@@ -22,6 +22,7 @@ use crate::components::keigo_study::KeigoStudy;
 use crate::components::particles_study::ParticlesStudy;
 use crate::components::sentences_study::SentencesStudy;
 use crate::components::study_overview::StudyOverview;
+use crate::components::study_tabs::StudyTabs;
 use crate::components::verb_pairs_study::VerbPairsStudy;
 use crate::services::dictionary;
 use crate::state::use_app_state;
@@ -54,7 +55,6 @@ struct Row {
 }
 
 const CHIP: &str = "shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors";
-const TAB: &str = "shrink-0 px-2.5 sm:px-4 py-1.5 rounded-full text-xs font-medium border transition-colors";
 const CHIP_ON: &str = "bg-zinc-900 dark:bg-white border-zinc-900 dark:border-white text-white dark:text-dim-900";
 const CHIP_OFF: &str = "bg-white dark:bg-dim-900 border-zinc-200 dark:border-dim-700 text-zinc-600 dark:text-dim-300 hover:border-zinc-400";
 
@@ -364,24 +364,12 @@ fn JlptWords() -> impl IntoView {
 /// grammar notes (Phase 27), word forms (Phase 28), listening (Phase 33),
 /// numbers (Phase 35), verb pairs (Phase 38), particles (Phase 40),
 /// sentence building (Phase 45), keigo (Phase 55) and giving (Phase 56),
-/// with an overview of them all (Phase 30). Opens on the part you were last on.
+/// with an overview of them all (Phase 30). Opens on the part you
+/// were last on. The tabs are in groups (Phase 58).
 #[component]
 pub fn StudyPage() -> impl IntoView {
     let state = use_app_state();
     let view = Memo::new(move |_| state.settings.with(|s| s.study_tab));
-    let tab = move |v: StudyTab, name: &'static str| {
-        view! {
-            <button
-                type="button"
-                role="tab"
-                class=move || format!("{TAB} {}", if view.get() == v { CHIP_ON } else { CHIP_OFF })
-                aria-selected=move || (view.get() == v).to_string()
-                on:click=move |_| state.set_study_tab(v)
-            >
-                {name}
-            </button>
-        }
-    };
     view! {
         <div class="max-w-3xl mx-auto space-y-5">
             <div class="space-y-3">
@@ -404,20 +392,7 @@ pub fn StudyPage() -> impl IntoView {
                         }}
                     </h1>
                 </div>
-                <div class="flex flex-wrap gap-1.5 sm:gap-2" role="tablist" aria-label="What to study">
-                    {tab(StudyTab::Overview, "Overview")}
-                    {tab(StudyTab::Words, "JLPT")}
-                    {tab(StudyTab::Kanji, "Kanji")}
-                    {tab(StudyTab::Grammar, "Grammar")}
-                    {tab(StudyTab::Forms, "Forms")}
-                    {tab(StudyTab::Listening, "Listening")}
-                    {tab(StudyTab::Numbers, "Numbers")}
-                    {tab(StudyTab::Pairs, "Verb pairs")}
-                    {tab(StudyTab::Particles, "Particles")}
-                    {tab(StudyTab::Sentences, "Sentences")}
-                    {tab(StudyTab::Giving, "Giving")}
-                    {tab(StudyTab::Keigo, "Keigo")}
-                </div>
+                <StudyTabs view />
             </div>
             {move || match view.get() {
                 StudyTab::Overview => view! { <StudyOverview /> }.into_any(),

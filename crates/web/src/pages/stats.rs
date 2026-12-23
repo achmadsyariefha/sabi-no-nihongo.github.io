@@ -269,7 +269,7 @@ pub fn StatsPage() -> impl IntoView {
                     <A
                         href=app_href("/jlpt")
                         on:click=move |_| state.set_study_tab(sabi_core::settings::StudyTab::Kanji)
-                        attr:class="font-semibold text-sakura-600 dark:text-sakura-400 hover:underline">"Study → Kanji"</A>
+                        attr:class="font-semibold text-sakura-600 dark:text-sakura-400 hover:underline">"Study → Words → Kanji"</A>
                     " to see their progress here."
                 </p>
             }
